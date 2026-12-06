@@ -44,6 +44,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
                      │  - Load Balancer │
                      │  - ObjectStorage │
                      │  - IAM / SA      │
+                     │  - SKE (K8s)     │
                      │  - Cost API v3   │
                      └──────────────────┘
 ```
@@ -53,7 +54,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
 ## Core Capabilities
 
 - **Automatic Multi-Project Discovery**: Automatically discovers the parent organization and recursively traverses the entire folder hierarchy to crawl all nested projects using the STACKIT Resource Manager API.
-- **Complete, Unlimited Scraping**: Every paged STACKIT API (Resource Manager, Application Load Balancer, DNS, Managed Databases) is followed to the last page, with loop guards against misbehaving cursors. This keeps soft-delete detection accurate, since resources missing from a scrape are marked as deleted. See [backend/README.md](backend/README.md#pagination--scrape-completeness) for the per-API paging strategy.
+- **Complete, Unlimited Scraping**: Every paged STACKIT API (Resource Manager, Application Load Balancer, DNS, Managed Databases, SKE) is followed to the last page, with loop guards against misbehaving cursors. This keeps soft-delete detection accurate, since resources missing from a scrape are marked as deleted. See [backend/README.md](backend/README.md#pagination--scrape-completeness) for the per-API paging strategy.
 - **Compute Scraper (Virtual Machines & Public IP Auditing)**:
   - Scrapes VM instances across all discovered projects via the STACKIT IaaS API (`/v1/projects/{projectId}/servers`).
   - Captures rich metadata: Availability Zone (mapped into region), power status (`RUNNING`, `SHUTOFF`), machine type/size, boot volume ID & termination policy, attached volume IDs, security groups, SSH keypair names, and IPv4/public IP addresses.
@@ -83,6 +84,11 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
   - Performs per-instance detail enrichment (including `/v2` + `/v3` endpoint merging for PostgreSQL Flex and SQL Server Flex) to capture engine type, sizing flavors (`flavor`, `cpu`, `memory`, `planId`), storage capacity (GB) and `storageClass`, replicas, version, backup schedules, connection endpoints (`host`, `port`), network access scope (`accessScope`), ACL IP allowlists (`network.acl`, `acl.items`, `parameters.sgw_acl`), custom `labels` (mapped to both resource tags and metadata), and Cloud Foundry / OSB attributes (`cfGuid`, `cfSpaceGuid`, `cfOrganizationGuid`, `dashboardUrl`, suppressing raw base64 `imageUrl` data).
   - Emits real-time operational `INFO` logs detailing the target project ID, project name, region, and database engine type being scraped.
   - Fault-tolerant design: unactivated services (HTTP 404) trigger clean soft-deletion of decommissioned instances; permission restrictions (HTTP 403) are tracked in the Access Issue Registry.
+- **SKE (STACKIT Kubernetes Engine) Scraper**:
+  - Discovers and catalogs Kubernetes clusters across all accessible projects and configured regions (`eu01`, `eu02`, etc.) via the SKE v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`) with exhaustive multi-style pagination and loop/truncation guards.
+  - Captures Kubernetes control-plane versions, node pool topologies (machine types, OS images, min/max autoscaling capacity, volumes, availability zones, CRI), health states (`HEALTHY`, `HIBERNATED`, `RECONCILING`, `UNHEALTHY`, etc.), maintenance windows, auto-update flags, hibernation schedules, egress/pod CIDRs, and extensions (`acl`, `observability`, `dns`).
+  - Cross-references cluster VPC network IDs against cataloged `network-vpc` entities (`matchedVpcName`) and audits security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
+  - Strictly read-only: never invokes credential or kubeconfig endpoints.
 - **Cost & Consumption Scraper**: Periodically queries the **STACKIT Cost API v3** (`https://cost.api.stackit.cloud/v3/costs/{customerAccountId}`) for the current calendar month in UTC:
   - Catalogs expenses for each project (`billing`) and computes the aggregate organization total (`billing-org`).
   - Automatically converts amounts from cents to EUR.
@@ -109,24 +115,25 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - Displays the exact **Resource UUID** alongside any distinct human-readable **Resource ID** (such as bucket names or IAM accounts). Cleanly formats complex metadata (arrays of IPs/ACLs or flat key-value objects like `labels` and `options` as `key=value, ...`) with responsive text wrapping and excludes blank fields.
     - **Disk Attachment Badges**: VM disks display clear color-coded badges: 🟡 **`[Unattached]`** (amber warning for idle/orphan volumes), 🟢 **`[Attached: <serverName>]`** (green badge with parent VM name), and 🔵 **`[Boot Disk]`** (blue badge for OS root volumes).
     - **Database Badges**: Managed databases display engine-specific badges: 🗄️ **`[Engine: <engine>]`** (PostgreSQL, MongoDB, OpenSearch, MariaDB, SQL Server, Key-Value Store / Valkey), ⚡ **`[Flavor: <flavor>]`**, 💾 **`[Storage: <size> GB]`**, and 🔄 **`[Replicas: <count>]`**.
+    - **SKE (Kubernetes) Badges & Inspector**: Kubernetes clusters display **`[K8s <version>]`**, **`[<N> Pools (<min>-<max> Nodes)]`**, **`[Hibernated]`**, API access posture (**`[Private (SNA)]`** / **`[ACL Restricted]`** vs warning **`[Public API (No ACL)]`**), and matched **`[VPC: <vpcName>]`** badges alongside an expandable inspector displaying Security Findings, Node Pools table, maintenance/hibernation schedules, and egress/pod CIDRs.
     - **Public IP Badges**: Public IPs display dedicated badges: 🟢 **`[Attached (VM: <serverName>)]`** (green badge with parent VM name) or 🟣 **`[Unattached / Floating]`** (purple badge for idle/unassigned public IPs).
     - **S3 Access Key Badges**: Persistent S3 access keys display color-coded identity chips: 🔷 **`[S3 Key: <groupName>]`** (sky-blue badge with credentials group name) and 🔴 **`[EXPIRED]`** (red warning for expired keys).
     - **Soft-Deleted Resources & Lifecycle Tracking**: Decommissioned resources retain their discovery record with `deletedAt` timestamps. Soft-deleted resources are included in both unfiltered catalog views and text searches, styled with a red `.deleted-card` accent, a distinct `DELETED` status badge (`.deleted-status`) with a `delete_outline` icon, and a `Deleted At: <timestamp>` detail row. Flyway migration `V1.2.1` ensures consistent synchronization between soft-deletion status and internal metadata status. Multi-dimensional aggregations consistently tally all active and deleted resources.
   - **Multi-Dimensional Summary Aggregations**: Backend-calculated exact counts stacked across four distinct dimensions with a responsive scrollable container (`max-height: 70vh`) and custom orange scrollbar matching the resource explorer:
-    - **By Resource Type** (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *Invoices*, *Networks*, *IAM Policies*)
+    - **By Resource Type** (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *Kubernetes Clusters*, *DNS Zones*, *Invoices*, *Networks*, *IAM Policies*)
     - **By Project** (e.g. *resource-explorer*, *sandbox-1*, *sandbox-2*, or *Global / No Project* with automatic project ID-to-name resolution)
     - **By Region**: Normalized canonical regions via Flyway `V1.2.2` displayed with intuitive country labels: `eu01 (Germany)`, `eu02 (Austria)`, and `global`.
     - **By State** (e.g. *ACTIVE*, *RUNNING*, *AVAILABLE*, *Ready*, and *DELETED* with warning accents)
   - **Billing Summary**: Aggregated project and organization consumption for the current calendar month in UTC with currency conversions. The Organization total is pinned to the first row, followed by projects ordered descending by costs.
   - **Access Issues View & Project Status Matrix**:
-    - Automatically monitors and records scraper permission results (`ACCESSIBLE`, `ACCESS_DENIED`, `NOT_CHECKED`) across all discovered projects and services (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `billing`) in a thread-safe registry.
+    - Automatically monitors and records scraper permission results (`ACCESSIBLE`, `ACCESS_DENIED`, `NOT_CHECKED`) across all discovered projects and services (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`) in a thread-safe registry.
     - Sanitizes and truncates upstream HTTP error bodies to a maximum of 500 characters, scrubbing reflected headers or internal tokens.
     - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
     - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), Project × Resource Type status matrix with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table with error logs, HTTP status codes, and search filters.
 - **High-Performance Architecture & Flyway Migrations**:
   - **Single-Query Aggregations (`GROUPING SETS`)**: Aggregations across all four dimensions are consolidated into a single native SQL query using PostgreSQL `GROUPING SETS ((type), (region), (status), (project_id))` over a single filtered CTE, eliminating multiple database round-trips.
   - **Write Amplification & GIN Index Elimination**: `StackitResourceRepository.persistOrUpdate` performs diff detection on incoming resources to skip writes when fields have not changed, eliminating unnecessary `tsvector` regeneration and PostgreSQL GIN index churn. Batch persistence is supported via `persistOrUpdateAll`.
-  - **Concurrency Control & Thundering Herd Protection**: All 10 scrapers run with `concurrentExecution = Scheduled.ConcurrentExecution.SKIP` and `AtomicBoolean` run guards. Startup delays (`stackit.*.delay`) are staggered (0s to 4m30s) across scrapers to honor dependency order (e.g. Compute before Public IPs and Disks).
+  - **Concurrency Control & Thundering Herd Protection**: All 11 scrapers run with `concurrentExecution = Scheduled.ConcurrentExecution.SKIP` and `AtomicBoolean` run guards. Startup delays (`stackit.*.delay`) are staggered (0s to 5m) across scrapers to honor dependency order (e.g. Compute before Public IPs and Disks; VPCs before SKE).
   - **Java 21 Virtual Threads**: Outbound HTTP calls for IAM service account token/key auditing and S3 bucket data-plane enrichment run concurrently on Virtual Threads via `Executors.newVirtualThreadPerTaskExecutor()`.
   - **HTTP & Key Caching**: Re-reading and JSON parsing of the scraper service account keyfile is cached in `StackitSdkConfig`. A shared base `OkHttpClient` is configured with connection pooling, 15s connect, 30s read/write, and 60s call timeouts.
   - **Frontend Performance**: All template loops use modern Angular `@for (...; track ...)` blocks; `App` runs with `ChangeDetectionStrategy.OnPush`; expensive view helpers are memoized with `WeakMap` and `Map`.
@@ -155,8 +162,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: OpenID Connect (OIDC) / OAuth2 authentication integrating with STACKIT SSO or enterprise identity providers (e.g. Keycloak, Azure AD/Entra ID), with granular RBAC to scope access (e.g. restricting billing summaries or project visibility by user team).
 
 - **Expanded STACKIT Resource Coverage**:
-  - **STACKIT Kubernetes Engine (SKE)**: Clusters, node pools, Kubernetes versions, maintenance schedules, and cluster health states.
-  - **Messaging Services**: RabbitMQ service instances (note: PostgreSQL Flex, SQL Server Flex, MongoDB Flex, MariaDB, OpenSearch, and Key-Value Store / Valkey are already supported; legacy Redis has been deprecated on STACKIT).
+  - **Messaging Services**: RabbitMQ service instances (note: PostgreSQL Flex, SQL Server Flex, MongoDB Flex, MariaDB, OpenSearch, Key-Value Store / Valkey, and SKE Kubernetes clusters are already supported; legacy Redis has been deprecated on STACKIT).
   - **Secrets Manager**: Vault instances, active secrets status, and encryption key rotation states.
   - **Observability (Argus / LogMe)**: Centralized monitoring, alerting, and OpenSearch logging clusters.
 
@@ -189,7 +195,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
 
 To crawl projects, services, and billing across an organization or project hierarchy, the scraper service account key (`scraper.json`) requires appropriate STACKIT IAM permissions.
 
-Access can be granted via **Predefined Roles** or by creating a single **Custom Scraper Role** containing the 133 permissions listed below.
+Access can be granted via **Predefined Roles** or by creating a single **Custom Scraper Role** containing the 137 permissions listed below.
 
 ### Recommended Roles
 * **Organization / Folder Level**:
@@ -212,17 +218,18 @@ Access can be granted via **Predefined Roles** or by creating a single **Custom 
 | **DNS Zones & Record Sets** | `dns.viewer` or `dns.auditor` | `dns.zone.get`, `dns.zone.list` |
 | **Billing / Cost** | `cost.viewer` or `billing.viewer` | `cost-management.billing.get`, `cost-management.cost-report.schedule.list`, `cost-management.pricing.savings-plan.get`, `cost-management.pricing.savings-plan.list` |
 | **Databases (SQL Server Flex)** | `sqlserver-flex.viewer` | `sqlserver-flex.instance.get`, `sqlserver-flex.instance.list`, `sqlserver-flex.database.get`, `sqlserver-flex.flavor.list`, `sqlserver-flex.storage.list`, `sqlserver-flex.backup.list`, `sqlserver-flex.user.list`, `sqlserver-flex.version.list`, `sqlserver-flex.metric.list`, `sqlserver-flex.restore.list`, `sqlserver-flex.role.list`, `sqlserver-flex.collation.list`, `sqlserver-flex.compatlevel.list` |
+| **SKE (Kubernetes)** | `ske.viewer` or `ske.auditor` | `ske.cluster.get`, `ske.cluster.list`, `ske.project.get`, `ske.version.list` |
 | **Server Backup & Update** | `server-backup.viewer`, `server-update.viewer` | `server-backup.backup.*`, `server-backup.backup-schedule.*`, `server-backup.policy.list`, `server-backup.service.get`, `server-update.update.*`, `server-update.update-schedule.*`, `server-update.policy.list`, `server-update.service.get` |
 | **Private Endpoints & Security** | `private-endpoint.viewer`, `ufw.viewer` | `private-endpoint.instance.info.list`, `private-endpoint.network-range.*`, `ufw.folder.list`, `ufw.organization.list`, `audit-log.entry.get`, `container-registry.project.permission.view`, `run-command.*` |
 
 ---
 
-### Custom Scraper Role: Complete Permissions List (133 Permissions)
+### Custom Scraper Role: Complete Permissions List (137 Permissions)
 
-For simplified administration, you can create a single custom IAM role (e.g. `resource-explorer-scraper`) at the Organization or Project level containing the following **133 permissions**:
+For simplified administration, you can create a single custom IAM role (e.g. `resource-explorer-scraper`) at the Organization or Project level containing the following **137 permissions**:
 
 <details open>
-<summary><strong>Alphabetical Permissions List (133 permissions)</strong></summary>
+<summary><strong>Alphabetical Permissions List (137 permissions)</strong></summary>
 
 ```text
 alb.loadbalancer.get
@@ -330,6 +337,10 @@ server-update.update-schedule.get
 server-update.update-schedule.list
 server-update.update.get
 server-update.update.list
+ske.cluster.get
+ske.cluster.list
+ske.project.get
+ske.version.list
 sqlserver-flex.backup.list
 sqlserver-flex.collation.list
 sqlserver-flex.compatlevel.list
@@ -525,6 +536,8 @@ The backend can be configured via `application.properties` or overridden with en
 | `stackit.dns.schedule` | `STACKIT_DNS_SCHEDULE` | `1h` | Schedule for DNS Zones & Record Sets Scraper |
 | `stackit.database.schedule` | `STACKIT_DATABASE_SCHEDULE` | `1h` | Schedule for Managed Database Scraper (`1h`, cron, or `off`) |
 | `stackit.billing.schedule` | `STACKIT_BILLING_SCHEDULE` | `1h` | Schedule for Cost & Billing Scraper |
+| `stackit.ske.schedule` | `STACKIT_SKE_SCHEDULE` | `1h` | Schedule for SKE (Kubernetes) Scraper |
+| `stackit.ske.api-url` | `STACKIT_SKE_API_URL` | `https://ske.api.stackit.cloud` | Base URL for SKE v2 API |
 | `stackit.database.postgres-url` | `STACKIT_DATABASE_POSTGRES_URL` | `https://postgres-flex-service.api.stackit.cloud` | Base URL for PostgreSQL Flex API |
 | `stackit.database.mongodb-url` | `STACKIT_DATABASE_MONGODB_URL` | `https://mongodb-flex-service.api.stackit.cloud` | Base URL for MongoDB Flex API |
 | `stackit.database.opensearch-url` | `STACKIT_DATABASE_OPENSEARCH_URL` | `https://opensearch.api.stackit.cloud` | Base URL for OpenSearch API |

@@ -24,7 +24,8 @@ public class ScraperSchedulingConfigurationTest {
             com.landvoigtit.stackit.resourceexplorer.database.DatabaseResourceScraper.class,
             com.landvoigtit.stackit.resourceexplorer.iam.IamResourceScraper.class,
             com.landvoigtit.stackit.resourceexplorer.dns.DnsResourceScraper.class,
-            com.landvoigtit.stackit.resourceexplorer.billing.BillingResourceScraper.class
+            com.landvoigtit.stackit.resourceexplorer.billing.BillingResourceScraper.class,
+            com.landvoigtit.stackit.resourceexplorer.ske.SkeResourceScraper.class
     })
     public void testScraperSchedulingAndConcurrencyGuards(final Class<?> scraperClass) throws Exception {
         // 1. Verify scrape() method exists and has @Scheduled

@@ -4,7 +4,7 @@ This file tracks all major tracks for the project. Each track has its own detail
 
 ---
 
-- [ ] **Track: SKE (Kubernetes) Resource Scraper**
+- [x] **Track: SKE (Kubernetes) Resource Scraper**
   *Link: [./tracks/ske_resource_scraper_20260929/](./tracks/ske_resource_scraper_20260929/)*
 
 

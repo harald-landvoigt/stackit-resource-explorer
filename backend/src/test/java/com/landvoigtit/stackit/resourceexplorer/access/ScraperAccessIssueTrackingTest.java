@@ -38,6 +38,9 @@ class ScraperAccessIssueTrackingTest {
     com.landvoigtit.stackit.resourceexplorer.billing.BillingResourceScraper billingScraper;
 
     @Inject
+    com.landvoigtit.stackit.resourceexplorer.ske.SkeResourceScraper skeScraper;
+
+    @Inject
     AccessIssueRegistry registry;
 
     @BeforeEach
@@ -54,6 +57,7 @@ class ScraperAccessIssueTrackingTest {
         networkVpcScraper.scrape();
         iamScraper.scrape();
         billingScraper.scrape();
+        skeScraper.scrape();
 
         final AccessIssuesSummaryDto summary = registry.getSummary();
         assertNotNull(summary);
@@ -72,5 +76,6 @@ class ScraperAccessIssueTrackingTest {
         assertEquals(AccessStatus.ACCESSIBLE, firstRow.getStatuses().get("vmdisks"));
         assertEquals(AccessStatus.ACCESSIBLE, firstRow.getStatuses().get("iam"));
         assertEquals(AccessStatus.ACCESSIBLE, firstRow.getStatuses().get("billing"));
+        assertEquals(AccessStatus.ACCESSIBLE, firstRow.getStatuses().get("ske"));
     }
 }

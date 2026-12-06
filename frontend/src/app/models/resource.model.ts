@@ -217,6 +217,68 @@ export interface DatabaseResourceData {
   [key: string]: any;
 }
 
+export interface SkeNodepool {
+  name?: string;
+  machineType?: string;
+  osName?: string;
+  osVersion?: string;
+  minimum?: number;
+  maximum?: number;
+  maxSurge?: number;
+  maxUnavailable?: number;
+  volumeType?: string;
+  volumeSize?: number;
+  availabilityZones?: string[];
+  cri?: string;
+  allowSystemComponents?: boolean;
+  labels?: Record<string, string>;
+  taints?: Record<string, any>[];
+  [key: string]: any;
+}
+
+export interface SkeHibernationSchedule {
+  start?: string;
+  end?: string;
+  timezone?: string;
+  [key: string]: any;
+}
+
+export interface SkeClusterResourceData {
+  clusterId?: string;
+  name?: string;
+  kubernetesVersion?: string;
+  allowPrivilegedContainers?: boolean;
+  status?: string;
+  rawAggregatedStatus?: string;
+  hibernated?: boolean;
+  creationTime?: string;
+  statusError?: string;
+  nodepoolCount?: number;
+  minNodesTotal?: number;
+  maxNodesTotal?: number;
+  availabilityZones?: string[];
+  nodepools?: SkeNodepool[];
+  autoUpdateKubernetes?: boolean;
+  autoUpdateMachineImage?: boolean;
+  maintenanceStart?: string;
+  maintenanceEnd?: string;
+  hibernationSchedules?: SkeHibernationSchedule[];
+  aclEnabled?: boolean;
+  allowedCidrs?: string[];
+  observabilityEnabled?: boolean;
+  observabilityInstanceId?: string;
+  dnsEnabled?: boolean;
+  dnsZones?: string[];
+  networkId?: string;
+  matchedVpcName?: string;
+  controlPlaneAccessScope?: string;
+  egressAddressRanges?: string[];
+  podAddressRanges?: string[];
+  labels?: Record<string, string>;
+  securityFindings?: string[];
+  [key: string]: any;
+}
+
 export type AccessStatus = 'ACCESSIBLE' | 'ACCESS_DENIED' | 'NOT_CHECKED';
 
 export interface AccessIssueRecord {

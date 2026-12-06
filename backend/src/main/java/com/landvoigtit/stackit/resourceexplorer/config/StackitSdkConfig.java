@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import com.landvoigtit.stackit.resourceexplorer.billing.BillingApiClient;
 import com.landvoigtit.stackit.resourceexplorer.dns.DnsApiClient;
+import com.landvoigtit.stackit.resourceexplorer.ske.SkeApiClient;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +46,9 @@ public class StackitSdkConfig {
 
     @ConfigProperty(name = "stackit.dns.api-url", defaultValue = StackitConstants.DEFAULT_DNS_API_URL)
     String dnsApiUrl;
+
+    @ConfigProperty(name = "stackit.ske.api-url", defaultValue = StackitConstants.DEFAULT_SKE_API_URL)
+    String skeApiUrl;
 
     @ConfigProperty(name = "stackit.database.postgres-url", defaultValue = com.landvoigtit.stackit.resourceexplorer.database.DatabaseApiClient.DEFAULT_POSTGRES_FLEX_API_URL)
     String postgresFlexApiUrl;
@@ -209,6 +213,12 @@ public class StackitSdkConfig {
         return (dnsApiUrl != null && !dnsApiUrl.isBlank())
                 ? dnsApiUrl
                 : StackitConstants.DEFAULT_DNS_API_URL;
+    }
+
+    public String getSkeApiUrl() {
+        return (skeApiUrl != null && !skeApiUrl.isBlank())
+                ? skeApiUrl
+                : StackitConstants.DEFAULT_SKE_API_URL;
     }
 
     public String getPostgresFlexApiUrl() {
@@ -510,6 +520,13 @@ public class StackitSdkConfig {
     public DnsApiClient dnsApiClient(final OkHttpClient httpClient, final CoreConfiguration config) {
         final ResilientKeyFlowAuthenticator auth = resilientKeyFlowAuthenticator(config);
         return new DnsApiClient(httpClient, auth, getDnsApiUrl());
+    }
+
+    @Produces
+    @Singleton
+    public SkeApiClient skeApiClient(final OkHttpClient httpClient, final CoreConfiguration config) {
+        final ResilientKeyFlowAuthenticator auth = resilientKeyFlowAuthenticator(config);
+        return new SkeApiClient(httpClient, auth, getSkeApiUrl());
     }
 
     @Produces

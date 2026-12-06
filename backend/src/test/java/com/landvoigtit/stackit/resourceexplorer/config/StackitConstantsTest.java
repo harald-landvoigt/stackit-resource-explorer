@@ -24,6 +24,7 @@ public class StackitConstantsTest {
         assertEquals("https://cost.api.stackit.cloud", StackitConstants.DEFAULT_COST_API_URL);
         assertEquals("https://cost.api.stackit.cloud", StackitConstants.DEFAULT_BILLING_API_URL);
         assertEquals("https://dns.api.stackit.cloud", StackitConstants.DEFAULT_DNS_API_URL);
+        assertEquals("https://ske.api.stackit.cloud", StackitConstants.DEFAULT_SKE_API_URL);
 
         assertEquals("https://authorization.api.stackit.cloud/v2/project/p-123/members",
                 StackitConstants.formatMembersUrl("p-123"));
@@ -53,6 +54,17 @@ public class StackitConstantsTest {
                 StackitConstants.formatCostsUrl("org-123", "2026-09-01", "2026-09-30"));
         assertEquals("https://custom-cost.local/v3/costs/org-123?from=2026-09-01&to=2026-09-30&granularity=daily&includeZeroCosts=true",
                 StackitConstants.formatCostsUrl("https://custom-cost.local", "org-123", "2026-09-01", "2026-09-30"));
+
+        assertEquals("/v2/projects/p-123/regions/eu01/clusters", StackitConstants.formatSkeClustersPath("p-123", "eu01"));
+        assertEquals("/v2/projects/p-123/regions/eu01/clusters", StackitConstants.formatSkeClustersPath("p-123", null));
+        assertEquals("/v2/projects/p-123/regions/eu02/clusters/prod-k8s",
+                StackitConstants.formatSkeClusterDetailPath("p-123", "eu02", "prod-k8s"));
+        assertEquals("https://ske.api.stackit.cloud/v2/projects/p-123/regions/eu01/clusters",
+                StackitConstants.formatSkeClustersUrl("p-123", "eu01"));
+        assertEquals("https://custom-ske.local/v2/projects/p-123/regions/eu02/clusters",
+                StackitConstants.formatSkeClustersUrl("https://custom-ske.local/", "p-123", "eu02"));
+        assertEquals("https://custom-ske.local/v2/projects/p-123/regions/eu01/clusters/prod-k8s",
+                StackitConstants.formatSkeClusterDetailUrl("https://custom-ske.local/", "p-123", "eu01", "prod-k8s"));
     }
 
     @Test
@@ -66,6 +78,7 @@ public class StackitConstantsTest {
         assertEquals("dns-zone", StackitConstants.RESOURCE_TYPE_DNS_ZONE);
         assertEquals("dns-record-set", StackitConstants.RESOURCE_TYPE_DNS_RECORD_SET);
         assertEquals("database", StackitConstants.RESOURCE_TYPE_DATABASE);
+        assertEquals("ske", StackitConstants.RESOURCE_TYPE_SKE);
 
         assertEquals("eu01", StackitConstants.DEFAULT_REGION);
         assertEquals("global", StackitConstants.GLOBAL_REGION);
