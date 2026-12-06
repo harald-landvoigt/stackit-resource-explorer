@@ -14,7 +14,7 @@ Runs the application with hot-reload enabled and starts testcontainers Dev Servi
 > **_NOTE:_** The Quarkus Dev UI is available at <http://localhost:8080/q/dev/>.
 
 #### Testing
-Executes unit tests and integration tests against containerized PostgreSQL and mocked/live STACKIT APIs (232 tests):
+Executes unit tests and integration tests against containerized PostgreSQL and mocked/live STACKIT APIs:
 ```bash
 ./mvnw test
 ```
@@ -60,7 +60,7 @@ Each scraper implements independent schedules (configurable via `application.pro
 | `StorageResourceScraper` | `storage` | Object Storage API (`/v1/projects/{projectId}/buckets`) | `1h` |
 | `IamResourceScraper` | `iam` | Authorization API (`/v2/project/.../members`) & Service Account API | `1h` |
 | `DnsResourceScraper` | `dns-zone` / `dns-record-set` | DNS API (`/v1/projects/{projectId}/zones`) | `1h` |
-| `DatabaseResourceScraper` | `database` | PostgreSQL Flex, SQL Server Flex, MongoDB Flex, OpenSearch & MariaDB APIs | `1h` |
+| `DatabaseResourceScraper` | `database` | PostgreSQL Flex, SQL Server Flex, MongoDB Flex, OpenSearch, MariaDB & Key-Value Store (Valkey) APIs | `1h` |
 | `SkeResourceScraper` | `ske` | STACKIT Kubernetes Engine (SKE) v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`) | `1h` |
 | `BillingResourceScraper` | `billing` / `billing-org` | Cost API v3 (`/v3/costs/{customerAccountId}`) | `1h` |
 
@@ -281,7 +281,7 @@ Schedules accept standard Quarkus interval strings (`1h`, `30m`), standard cron 
   - Batch persistence is supported through `persistOrUpdateAll`.
 - **Full-Text Search & Lifecycle**:
   - Uses a stored generated `tsvector` column (`search_vector`) indexed with PostgreSQL GIN (`USING gin (search_vector)`). Includes soft-deleted items (`deletedAt != null`) in both full-text search and aggregations to provide an uncompromised resource audit trail.
-  - Ranked using `ts_rank` evaluated against `websearch_to_tsquery('simple', query)`.
+  - Ranked using `ts_rank` evaluated against `websearch_to_tsquery('english', query)`.
 
 ---
 
@@ -294,10 +294,10 @@ Searches discovered resources using Full-Text Search.
 - **Capped Result Set**: Capped at 100 resources (`LIMIT 100`) for low-latency response times and consistent browser rendering.
 - **Soft-Deletion Visibility**: Returns active and soft-deleted resources (marked with `deletedAt`), allowing full lifecycle visibility without requiring specialized filter syntax.
 - **Unified Aggregations**: Returns exact total count and multi-dimensional aggregations (including soft-deleted items) computed in a single query via `GROUPING SETS`:
-  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Invoices*, *Networks*, *IAM Policies*).
+  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *Invoices*, *Networks*, *IAM Policies*).
   - `projectAggregations`: Counts by STACKIT project (*resource-explorer*, *sandbox-1*, *sandbox-2*, *Global / No Project*) with project IDs resolved to human-readable names via `StackitProjectDiscoveryService`.
   - `regionAggregations`: Counts by normalized cloud region (`eu01`, `eu02`, `global`).
-  - `statusAggregations`: Counts by resource lifecycle state (*ACTIVE*, *RUNNING*, *AVAILABLE*, *DELETED*).
+  - `statusAggregations`: Counts by resource lifecycle state (*ACTIVE*, *RUNNING*, *AVAILABLE*, *HEALTHY*, *HIBERNATED*, *UNHEALTHY*, *DELETED*).
 
 > [!NOTE]
 > **Read-Only API**: Mutation endpoints (e.g. `POST /resources`) are not exposed. Data ingestion is handled exclusively through authenticated internal scrapers.

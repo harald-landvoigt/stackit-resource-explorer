@@ -44,6 +44,8 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
                      │  - Load Balancer │
                      │  - ObjectStorage │
                      │  - IAM / SA      │
+                     │  - DNS           │
+                     │  - Databases     │
                      │  - SKE (K8s)     │
                      │  - Cost API v3   │
                      └──────────────────┘
@@ -612,14 +614,14 @@ The backend can be configured via `application.properties` or overridden with en
 ### Backend (Quarkus / Java 21)
 ```bash
 cd backend
-./mvnw test                  # Run unit and integration test suite (232 tests)
+./mvnw test                  # Run unit and integration test suite
 ./mvnw quarkus:dev           # Run dev mode with hot reload (Dev UI at http://localhost:8080/q/dev)
 ```
 
 ### Frontend (Angular 21 / Vitest)
 ```bash
 cd frontend
-npm test -- --watch=false    # Run unit tests via Vitest (65 tests)
+npm test -- --watch=false    # Run unit tests via Vitest (93 tests)
 ng serve                     # Start development server on port 4200 (proxies backend to 8080)
 ```
 

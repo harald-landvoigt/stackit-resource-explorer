@@ -31,21 +31,18 @@ The **StackIT Resource Explorer** consists of a high-performance Java/Quarkus ba
     - Gracefully handles non-activated database services (HTTP 404) with automatic soft-deletion, while tracking permission denials (HTTP 401/403) in the Access Issue Registry under `database`.
   - **STACKIT Kubernetes Engine (SKE)**: Scrapes SKE clusters across all accessible projects and configured regions (`eu01`, `eu02`, etc.) via the SKE v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`) with exhaustive multi-style pagination, loop/truncation guards (`softDeleteMissing` skipped on errors/truncation), VPC network cross-referencing (`matchedVpcName`), and read-only security posture auditing (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
   - **Billing & Cost Tracking**: Project expenditures and organizational totals for the current calendar month in UTC via the STACKIT Cost API v3.
-- **Dynamic Search & Query**: Native PostgreSQL Full-Text Search (FTS) indexing resource properties, tags, and data attributes with relevance ranking (`ts_rank`) and web search syntax (`websearch_to_tsquery`) via `GET /resources?q=...`. Returned resource items are capped at 100 elements for snappy browser rendering, accompanied by exact backend-calculated aggregations across the entire matching dataset. Indexes authentication schemes, bucket policies, public access tags, and IP attachment status for zero-configuration searching (`"Token Flow"`, `"is-public"`, `"unattached vmdisks"`, `"unattached public-ip"`, `"S3 Access Key"`, `"PUBLIC_READ"`, `"compliance"`, `"dns-record-set"`).
+- **Dynamic Search & Query**: Native PostgreSQL Full-Text Search (FTS) indexing resource properties, tags, and data attributes with relevance ranking (`ts_rank`) and web search syntax (`websearch_to_tsquery`) via `GET /resources?q=...`. Returned resource items are capped at 100 elements for snappy browser rendering, accompanied by exact backend-calculated aggregations across the entire matching dataset. Indexes authentication schemes, bucket policies, public access tags, SKE cluster posture, and IP attachment status for zero-configuration searching (`"Token Flow"`, `"is-public"`, `"unattached vmdisks"`, `"unattached public-ip"`, `"S3 Access Key"`, `"PUBLIC_READ"`, `"compliance"`, `"dns-record-set"`, `"ske"`, `"kubernetes"`, `"PUBLIC_API_NO_ACL"`, `"hibernated"`).
 - **Search & Filter Deep-Linking**: Full two-way URL query parameter synchronization (`?q=...&type=...&project=...&region=...&status=...&tab=...&aq=...&amode=...`) enabling direct sharing of filtered views, security audits, and access issues via Slack, tickets, or bookmarks. Includes full browser history navigation (`popstate`) and dedicated "Copy Share Link" buttons with visual clipboard feedback.
 - **Hyperscaler Integration**: Purpose-built exclusively for the **StackIT** cloud infrastructure, interfacing directly with StackIT SDKs and REST APIs to fetch resource topologies.
 - **Responsive Web Explorer**: A multi-tab web dashboard built on Angular and Angular Material featuring:
   - **Header & Attribution**: Branded header toolbar with Landvoigt IT attribution link (`by landvoigt-it.com`), custom STACKIT SVG/ICO favicon, and an integrated, dismissible error notification banner.
-  - **Segmented Tab Navigation**: High-contrast, mobile-responsive segmented navigation bar featuring contextual Material icons (`layers`, `receipt_long`) and live item count badges for resources and billing items.
+  - **Segmented Tab Navigation**: High-contrast, mobile-responsive segmented navigation bar featuring contextual Material icons (`layers`, `receipt_long`, `security`) and live item count badges for resources, billing items, and active access issues.
   - **Authentication & Security Quick Filters**: 1-click quick-filter buttons located below the search bar:
     - **Token Flow (Red)**: Fast filter for service accounts and members utilizing deprecated static API tokens (`"Token Flow"`).
     - **Key Flow (Orange)**: Fast filter for service accounts utilizing modern asymmetric RSA key pairs (`"Key Flow"`).
     - **Public Buckets (Rose)**: Fast filter for S3 buckets exposed publicly to the internet (`is-public: true`).
     - **Unattached Disks (Amber)**: Fast filter for orphan / idle block storage disks (`"unattached vmdisks"`).
     - **Unattached IPs (Purple)**: Fast filter for orphan / unattached floating public IPs (`"unattached public-ip"`).
-    - **S3 Keys (Sky Blue)**: Fast filter for persistent Object Storage S3 access keys (`"S3 Access Key"`).
-    - **DNS Zones (Purple)**: Fast filter for DNS zones and their associated record sets (`"dns-zone"`).
-    - **Databases (Teal)**: Fast filter for managed database instances across all engines (`"database"`).
   - **Security, Identity & Attachment Badges & Expandable Inspector**:
     - **Disk Attachment Badges**: 🟡 **`[Unattached]`** (amber warning for idle disks), 🟢 **`[Attached: <serverName>]`** (green badge with VM name), and 🔵 **`[Boot Disk]`** (blue badge for OS root volumes).
     - **Public IP Badges**: 🟢 **`[Attached (VM: <serverName>)]`** (green badge indicating server attachment) and 🟣 **`[Unattached / Floating]`** (purple badge for unassigned public IPs).
@@ -59,7 +56,7 @@ The **StackIT Resource Explorer** consists of a high-performance Java/Quarkus ba
     - **Expandable S3 Inspector**: Showing active ACL grants table, security findings warnings, and formatted raw bucket policy JSON.
   - **Resource Explorer**: Real-time resource searching, capped list display with `"Showing X of Y items"` indicator, exact Resource UUID display with distinct Resource ID when applicable, formatted metadata, and stacked summary aggregations (By Resource Type, By Project, By Region, and By State) with responsive height limits (`max-height: 70vh`) and custom orange scrollbar. Unfiltered inventory and search queries include soft-deleted resources by default.
   - **Billing Summary**: A summary of up-to-date costs for the current calendar month, strictly formatted with Organization total pinned to the first row, followed by projects ordered descending by cost.
-  - **Access Issues View & Project Matrix**: Real-time tracking of scraper permission outcomes across projects and resource types (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`). Features a live counter badge on the tab label, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a Project × Resource Type status matrix with color-coded status badges (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and a filterable active issues diagnostic table with search and issues-only toggle.
+  - **Access Issues View & Project Matrix**: Real-time tracking of scraper permission outcomes across projects and resource types (`compute`, `storage`, `network`, `network-vpc`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`). Features a live counter badge on the tab label, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a Project × Resource Type status matrix with color-coded status badges (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and a filterable active issues diagnostic table with search and issues-only toggle.
   The dashboard is styled in a high-contrast black and deep orange theme (`#000000` / `#ff6f00`).
 
 ## 3. Security & Access Control
@@ -79,6 +76,6 @@ The **StackIT Resource Explorer** consists of a high-performance Java/Quarkus ba
 ## 4. Technology Stack
 - **Backend Language**: Java 21
 - **Framework**: Quarkus REST & Quarkus Arc
-- **Frontend Language & Framework**: TypeScript / Angular 21.2.22
+- **Frontend Language & Framework**: TypeScript / Angular 21.2.26
 - **Frontend UI Styling**: Angular Material M3 (black/orange theme)
 - **Target Platform**: StackIT Cloud APIs
