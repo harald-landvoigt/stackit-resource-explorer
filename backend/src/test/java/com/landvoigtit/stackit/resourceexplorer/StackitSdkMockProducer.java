@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.UUID;
 import com.landvoigtit.stackit.resourceexplorer.billing.BillingApiClient;
 import com.landvoigtit.stackit.resourceexplorer.dns.DnsApiClient;
+import com.landvoigtit.stackit.resourceexplorer.ske.SkeApiClient;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitSdkConfig;
 
 @Mock
@@ -416,6 +417,12 @@ public class StackitSdkMockProducer {
 
     @Produces
     @Singleton
+    public SkeApiClient skeApiClient() {
+        return new SkeApiClient(okHttpClient(), "https://ske.mock.local");
+    }
+
+    @Produces
+    @Singleton
     public OkHttpClient okHttpClient() {
         return new OkHttpClient.Builder()
                 .addInterceptor(new Interceptor() {
@@ -558,6 +565,8 @@ public class StackitSdkMockProducer {
                                     .build();
                         } else if (url.contains("/instances")) {
                             return mockDatabaseResponse(chain, url);
+                        } else if (url.contains("/clusters")) {
+                            return mockSkeClustersResponse(chain, url);
                         }
                         return chain.proceed(chain.request());
                     }
@@ -588,6 +597,40 @@ public class StackitSdkMockProducer {
                     "      \"status\": \"Ready\",\n" +
                     "      \"flavor\": \"c1.2\",\n" +
                     "      \"storage\": 50\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}";
+        } else {
+            json = "{\n  \"items\": []\n}";
+        }
+        return new Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(ResponseBody.create(json, MediaType.parse("application/json")))
+                .build();
+    }
+
+    private Response mockSkeClustersResponse(final Interceptor.Chain chain, final String url) {
+        final String json;
+        if (url.contains("/regions/eu01/clusters")) {
+            json = "{\n" +
+                    "  \"items\": [\n" +
+                    "    {\n" +
+                    "      \"name\": \"prod-k8s-eu01\",\n" +
+                    "      \"kubernetes\": {\"version\": \"1.30.2\", \"allowPrivilegedContainers\": false},\n" +
+                    "      \"status\": {\"aggregated\": \"STATE_HEALTHY\", \"hibernated\": false},\n" +
+                    "      \"nodepools\": [\n" +
+                    "        {\n" +
+                    "          \"name\": \"np-default\",\n" +
+                    "          \"machine\": {\"type\": \"g3i.4\", \"image\": {\"name\": \"flatcar\", \"version\": \"3975.2.0\"}},\n" +
+                    "          \"minimum\": 1,\n" +
+                    "          \"maximum\": 3,\n" +
+                    "          \"availabilityZones\": [\"eu01-1\"]\n" +
+                    "        }\n" +
+                    "      ],\n" +
+                    "      \"extensions\": {\"acl\": {\"enabled\": true, \"allowedCidrs\": [\"198.51.100.0/24\"]}}\n" +
                     "    }\n" +
                     "  ]\n" +
                     "}";

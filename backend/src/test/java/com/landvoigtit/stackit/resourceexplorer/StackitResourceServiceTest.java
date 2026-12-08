@@ -354,6 +354,11 @@ public class StackitResourceServiceTest {
         assertEquals("Databases", service.formatTypeLabel("databases"));
         assertEquals("Databases", service.formatTypeLabel("db"));
         assertEquals("Databases", service.formatTypeLabel("dbs"));
+        assertEquals("Kubernetes Clusters", service.formatTypeLabel("ske"));
+        assertEquals("Kubernetes Clusters", service.formatTypeLabel("kubernetes"));
+        assertEquals("Kubernetes Clusters", service.formatTypeLabel("k8s"));
+        assertEquals("Kubernetes Clusters", service.formatTypeLabel("cluster"));
+        assertEquals("Kubernetes Clusters", service.formatTypeLabel("clusters"));
     }
 
     @Test

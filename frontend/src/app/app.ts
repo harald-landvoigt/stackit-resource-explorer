@@ -11,7 +11,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ResourceService } from './services/resource.service';
-import { StackitResource, BillingSummary, AggregationItem, StorageResourceData, VmDiskResourceData, S3AccessKeyResourceData, PublicIpHistoryRecord, ComputeResourceData, AccessIssuesSummary, AccessIssueRecord, ProjectAccessMatrixRow, AccessStatus, PublicIpResourceData, DnsZoneResourceData, DnsRecordSet, DnsRecordSetResourceData, DatabaseResourceData } from './models/resource.model';
+import { StackitResource, BillingSummary, AggregationItem, StorageResourceData, VmDiskResourceData, S3AccessKeyResourceData, PublicIpHistoryRecord, ComputeResourceData, AccessIssuesSummary, AccessIssueRecord, ProjectAccessMatrixRow, AccessStatus, PublicIpResourceData, DnsZoneResourceData, DnsRecordSet, DnsRecordSetResourceData, DatabaseResourceData, SkeClusterResourceData, SkeNodepool, SkeHibernationSchedule } from './models/resource.model';
 
 @Component({
   selector: 'app-root',
@@ -147,6 +147,8 @@ export class App implements OnInit, OnDestroy {
   readonly expandedPolicyIds = signal<Set<string>>(new Set());
   // Expanded DNS Zone record set detail views
   readonly expandedDnsZoneIds = signal<Set<string>>(new Set());
+  // Expanded SKE Cluster node pools & security detail views
+  readonly expandedSkeClusterIds = signal<Set<string>>(new Set());
   // Exact project aggregations calculated by the backend across the full query dataset
   readonly projectAggregations = signal<AggregationItem[]>([]);
 
@@ -169,7 +171,8 @@ export class App implements OnInit, OnDestroy {
     { key: 'iam', label: 'IAM' },
     { key: 'billing', label: 'Billing' },
     { key: 'dns-zone', label: 'DNS Zones' },
-    { key: 'database', label: 'Databases' }
+    { key: 'database', label: 'Databases' },
+    { key: 'ske', label: 'SKE (K8s)' }
   ];
 
   // Filtered matrix rows based on search query and issues-only mode
@@ -697,6 +700,103 @@ export class App implements OnInit, OnDestroy {
     return 'storage';
   }
 
+  isSkeCluster(res: StackitResource): boolean {
+    if (!res || !res.type) return false;
+    const t = res.type.toLowerCase();
+    return t === 'ske' || t === 'kubernetes' || t === 'k8s' || t === 'cluster' || t === 'clusters';
+  }
+
+  getSkeClusterData(res: StackitResource): SkeClusterResourceData | undefined {
+    return res.data as SkeClusterResourceData | undefined;
+  }
+
+  getSkeNodepools(res: StackitResource): SkeNodepool[] {
+    return this.getSkeClusterData(res)?.nodepools || [];
+  }
+
+  getSkeHibernationSchedules(res: StackitResource): SkeHibernationSchedule[] {
+    return this.getSkeClusterData(res)?.hibernationSchedules || [];
+  }
+
+  hasSkeDetails(res: StackitResource): boolean {
+    if (!this.isSkeCluster(res)) return false;
+    const data = this.getSkeClusterData(res);
+    if (!data) return false;
+    return (
+      (Array.isArray(data.nodepools) && data.nodepools.length > 0) ||
+      (Array.isArray(data.securityFindings) && data.securityFindings.length > 0) ||
+      (Array.isArray(data.hibernationSchedules) && data.hibernationSchedules.length > 0) ||
+      !!data.maintenanceStart ||
+      (Array.isArray(data.egressAddressRanges) && data.egressAddressRanges.length > 0)
+    );
+  }
+
+  toggleSkeDetails(id: string): void {
+    this.expandedSkeClusterIds.update((set) => {
+      const next = new Set(set);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  isSkeExpanded(id: string): boolean {
+    return this.expandedSkeClusterIds().has(id);
+  }
+
+  isSkeHibernated(res: StackitResource): boolean {
+    if (!this.isSkeCluster(res)) return false;
+    const data = this.getSkeClusterData(res);
+    return data?.hibernated === true || res.status?.toUpperCase() === 'HIBERNATED' || res.tags?.['hibernated'] === 'true';
+  }
+
+  isSkePrivateSna(res: StackitResource): boolean {
+    const scope = this.getSkeClusterData(res)?.controlPlaneAccessScope;
+    return typeof scope === 'string' && scope.toUpperCase() === 'SNA';
+  }
+
+  isSkeAclAllowAll(res: StackitResource): boolean {
+    if (!this.isSkeCluster(res) || this.isSkePrivateSna(res)) return false;
+    const data = this.getSkeClusterData(res);
+    if (Array.isArray(data?.securityFindings) && data.securityFindings.includes('ACL_ALLOW_ALL_CIDR')) {
+      return true;
+    }
+    return data?.aclEnabled === true && Array.isArray(data?.allowedCidrs) &&
+      data.allowedCidrs.some((cidr) => cidr === '0.0.0.0/0' || cidr === '::/0');
+  }
+
+  isSkeAclRestricted(res: StackitResource): boolean {
+    if (this.isSkePrivateSna(res) || this.isSkeAclAllowAll(res)) return false;
+    const data = this.getSkeClusterData(res);
+    return data?.aclEnabled === true && Array.isArray(data?.allowedCidrs) && data.allowedCidrs.length > 0;
+  }
+
+  isSkePublicWithoutAcl(res: StackitResource): boolean {
+    if (!this.isSkeCluster(res) || this.isSkePrivateSna(res)) return false;
+    const data = this.getSkeClusterData(res);
+    if (Array.isArray(data?.securityFindings) && data.securityFindings.includes('PUBLIC_API_NO_ACL')) {
+      return true;
+    }
+    return data?.aclEnabled === false || (data?.aclEnabled === true && (!data?.allowedCidrs || data.allowedCidrs.length === 0));
+  }
+
+  formatSkeNodepoolSummary(data?: SkeClusterResourceData): string {
+    if (!data || !data.nodepoolCount) return '';
+    const poolLabel = data.nodepoolCount === 1 ? 'Pool' : 'Pools';
+    const min = data.minNodesTotal ?? 0;
+    const max = data.maxNodesTotal ?? 0;
+    return `${data.nodepoolCount} ${poolLabel} (${min}-${max} Nodes)`;
+  }
+
+  formatSkePoolScaling(pool: SkeNodepool): string {
+    const min = pool.minimum ?? 0;
+    const max = pool.maximum ?? 0;
+    return `${min}-${max}`;
+  }
+
   isDnsZone(res: StackitResource): boolean {
     if (!res) return false;
     return res.type === 'dns-zone' || res.type === 'dns' || res.type === 'dnszone' || res.type === 'dnszones';
@@ -939,6 +1039,12 @@ export class App implements OnInit, OnDestroy {
       case 'db':
       case 'dbs':
         return 'Databases';
+      case 'ske':
+      case 'kubernetes':
+      case 'k8s':
+      case 'cluster':
+      case 'clusters':
+        return 'Kubernetes Clusters';
       default:
         return type.charAt(0).toUpperCase() + type.slice(1) + 's';
     }

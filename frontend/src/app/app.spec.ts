@@ -1268,6 +1268,7 @@ describe('App', () => {
             iam: 'ACCESS_DENIED',
             'dns-zone': 'ACCESSIBLE',
             database: 'ACCESSIBLE',
+            ske: 'ACCESSIBLE',
             billing: 'NOT_CHECKED'
           },
           hasAccessIssues: true
@@ -1284,6 +1285,7 @@ describe('App', () => {
             iam: 'ACCESSIBLE',
             'dns-zone': 'ACCESSIBLE',
             database: 'ACCESSIBLE',
+            ske: 'ACCESSIBLE',
             billing: 'ACCESSIBLE'
           },
           hasAccessIssues: false
@@ -1401,7 +1403,7 @@ describe('App', () => {
       expect(deniedBadges[0].textContent?.trim()).toBe('DENIED');
 
       const accessibleBadges = rows[0].querySelectorAll('.status-accessible');
-      expect(accessibleBadges.length).toBe(6); // compute, vmdisks, network, network-vpc, dns-zone, database
+      expect(accessibleBadges.length).toBe(7); // compute, vmdisks, network, network-vpc, dns-zone, database, ske
       expect(accessibleBadges[0].textContent?.trim()).toBe('OK');
 
       const notCheckedBadges = rows[0].querySelectorAll('.status-not-checked');
@@ -2436,6 +2438,188 @@ describe('App', () => {
 
       const accessShareBtn = compiled.querySelector('.access-controls-bar .access-share-button');
       expect(accessShareBtn).toBeTruthy();
+    });
+  });
+
+  describe('SKE Kubernetes Clusters Support', () => {
+    it('should format SKE resource type labels and identify SKE clusters', () => {
+      const fixture = TestBed.createComponent(App);
+      const app = fixture.componentInstance;
+
+      expect(app.formatTypeLabel('ske')).toBe('Kubernetes Clusters');
+      expect(app.formatTypeLabel('kubernetes')).toBe('Kubernetes Clusters');
+      expect(app.formatTypeLabel('k8s')).toBe('Kubernetes Clusters');
+      expect(app.formatTypeLabel('cluster')).toBe('Kubernetes Clusters');
+      expect(app.formatTypeLabel('clusters')).toBe('Kubernetes Clusters');
+
+      expect(app.isSkeCluster({ type: 'ske' } as StackitResource)).toBe(true);
+      expect(app.isSkeCluster({ type: 'compute' } as StackitResource)).toBe(false);
+      expect(app.matrixResourceTypes.some((rt) => rt.key === 'ske' && rt.label === 'SKE (K8s)')).toBe(true);
+      expect(app.formatAccessResourceType('ske')).toBe('SKE (K8s)');
+    });
+
+    it('should render SKE badges, status chip, and expandable node pools & security findings inspector', () => {
+      const skeCluster: StackitResource = {
+        id: 'ske-uuid-1',
+        resourceId: 'eu01/prod-k8s',
+        name: 'prod-k8s',
+        type: 'ske',
+        status: 'HEALTHY',
+        region: 'eu01',
+        projectId: 'proj-1',
+        data: {
+          kubernetesVersion: '1.30.2',
+          nodepoolCount: 2,
+          minNodesTotal: 3,
+          maxNodesTotal: 10,
+          hibernated: false,
+          aclEnabled: false,
+          controlPlaneAccessScope: 'PUBLIC',
+          networkId: 'vpc-123',
+          matchedVpcName: 'prod-vpc',
+          maintenanceStart: '01:00:00Z',
+          maintenanceEnd: '03:00:00Z',
+          autoUpdateKubernetes: true,
+          autoUpdateMachineImage: false,
+          egressAddressRanges: ['193.148.160.10/32'],
+          podAddressRanges: ['10.244.0.0/16'],
+          observabilityEnabled: true,
+          securityFindings: ['PUBLIC_API_NO_ACL', 'OS_AUTO_UPDATE_DISABLED'],
+          hibernationSchedules: [{ start: '0 20 * * 1-5', end: '0 6 * * 1-5', timezone: 'Europe/Berlin' }],
+          nodepools: [
+            {
+              name: 'np-system',
+              machineType: 'g3i.4',
+              osName: 'flatcar',
+              osVersion: '3975.2.0',
+              minimum: 2,
+              maximum: 4,
+              volumeType: 'storage_premium_perf2',
+              volumeSize: 50,
+              availabilityZones: ['eu01-1', 'eu01-2'],
+              cri: 'containerd'
+            }
+          ]
+        }
+      };
+
+      mockResourceService.getResources.mockReturnValue(of({
+        resources: [skeCluster],
+        totalCount: 1,
+        typeAggregations: [{ key: 'Kubernetes Clusters', count: 1 }],
+        regionAggregations: [{ key: 'eu01', count: 1 }],
+        statusAggregations: [{ key: 'HEALTHY', count: 1 }]
+      }));
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const app = fixture.componentInstance;
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(compiled.querySelector('.ske-version-badge')?.textContent).toContain('K8s 1.30.2');
+      expect(compiled.querySelector('.ske-nodes-badge')?.textContent).toContain('2 Pools (3-10 Nodes)');
+      expect(compiled.querySelector('.public-badge')?.textContent).toContain('Public API (No ACL)');
+      expect(compiled.querySelector('.dns-zone-link-badge')?.textContent).toContain('VPC: prod-vpc');
+      expect(compiled.querySelector('.status-chip.active-status')?.textContent).toContain('HEALTHY');
+
+      // Complex nested arrays should not appear in generic metadata grid
+      const metaKeys = Array.from(compiled.querySelectorAll('.metadata-grid .meta-key')).map((el) => el.textContent?.trim());
+      expect(metaKeys).not.toContain('nodepools:');
+      expect(metaKeys).not.toContain('hibernationSchedules:');
+      expect(metaKeys).not.toContain('securityFindings:');
+
+      // Collapsed initially
+      expect(compiled.querySelector('.ske-nodepools-table')).toBeNull();
+
+      // Expand details
+      app.toggleSkeDetails('ske-uuid-1');
+      fixture.detectChanges();
+
+      const table = compiled.querySelector('.ske-nodepools-table');
+      expect(table).toBeTruthy();
+      expect(table?.textContent).toContain('np-system');
+      expect(table?.textContent).toContain('g3i.4');
+      expect(table?.textContent).toContain('flatcar 3975.2.0');
+      expect(table?.textContent).toContain('2-4');
+      expect(table?.textContent).toContain('50 GB (storage_premium_perf2)');
+      expect(compiled.querySelector('.findings-list')?.textContent).toContain('PUBLIC_API_NO_ACL');
+      expect(compiled.textContent).toContain('193.148.160.10/32');
+    });
+
+    it('should render Hibernated and Private SNA badges appropriately', () => {
+      const hibernatedSnaCluster: StackitResource = {
+        id: 'ske-uuid-2',
+        resourceId: 'eu02/dev-k8s',
+        name: 'dev-k8s',
+        type: 'ske',
+        status: 'HIBERNATED',
+        region: 'eu02',
+        projectId: 'proj-1',
+        data: {
+          kubernetesVersion: '1.30.1',
+          nodepoolCount: 1,
+          minNodesTotal: 1,
+          maxNodesTotal: 2,
+          hibernated: true,
+          aclEnabled: false,
+          controlPlaneAccessScope: 'SNA'
+        }
+      };
+
+      mockResourceService.getResources.mockReturnValue(of({
+        resources: [hibernatedSnaCluster],
+        totalCount: 1,
+        typeAggregations: [{ key: 'Kubernetes Clusters', count: 1 }],
+        regionAggregations: [{ key: 'eu02', count: 1 }],
+        statusAggregations: [{ key: 'HIBERNATED', count: 1 }]
+      }));
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(compiled.querySelector('.ske-hibernated-badge')?.textContent).toContain('Hibernated');
+      expect(compiled.querySelector('.private-badge')?.textContent).toContain('Private (SNA)');
+      expect(compiled.querySelector('.public-badge')).toBeNull();
+      expect(compiled.querySelector('.status-chip.hibernated-status')?.textContent).toContain('HIBERNATED');
+      expect(compiled.querySelector('.ske-nodes-badge')?.textContent).toContain('1 Pool (1-2 Nodes)');
+    });
+
+    it('should show ACL Allow-All warning badge instead of ACL Restricted when ACL contains 0.0.0.0/0', () => {
+      const openAclCluster: StackitResource = {
+        id: 'ske-uuid-3',
+        resourceId: 'eu01/open-acl-k8s',
+        name: 'open-acl-k8s',
+        type: 'ske',
+        status: 'HEALTHY',
+        region: 'eu01',
+        projectId: 'proj-1',
+        data: {
+          kubernetesVersion: '1.30.2',
+          aclEnabled: true,
+          allowedCidrs: ['0.0.0.0/0'],
+          controlPlaneAccessScope: 'PUBLIC',
+          securityFindings: ['ACL_ALLOW_ALL_CIDR']
+        }
+      };
+
+      mockResourceService.getResources.mockReturnValue(of({
+        resources: [openAclCluster],
+        totalCount: 1,
+        typeAggregations: [{ key: 'Kubernetes Clusters', count: 1 }],
+        regionAggregations: [{ key: 'eu01', count: 1 }],
+        statusAggregations: [{ key: 'HEALTHY', count: 1 }]
+      }));
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const app = fixture.componentInstance;
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(app.isSkeAclAllowAll(openAclCluster)).toBe(true);
+      expect(app.isSkeAclRestricted(openAclCluster)).toBe(false);
+      expect(compiled.querySelector('.private-badge')).toBeNull();
+      expect(compiled.querySelector('.public-badge')?.textContent).toContain('ACL Allow-All');
     });
   });
 });

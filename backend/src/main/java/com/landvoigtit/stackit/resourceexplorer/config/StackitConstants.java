@@ -17,6 +17,7 @@ public final class StackitConstants {
     public static final String DEFAULT_COST_API_URL = "https://cost.api.stackit.cloud";
     public static final String DEFAULT_BILLING_API_URL = DEFAULT_COST_API_URL;
     public static final String DEFAULT_DNS_API_URL = "https://dns.api.stackit.cloud";
+    public static final String DEFAULT_SKE_API_URL = "https://ske.api.stackit.cloud";
 
     // API Path Templates
     public static final String IAM_MEMBERS_PATH_TEMPLATE = "/v2/project/%s/members";
@@ -28,6 +29,8 @@ public final class StackitConstants {
     public static final String BILLING_ORG_INVOICES_PATH_TEMPLATE = "/v1/organizations/%s/invoices";
     public static final String DNS_ZONES_PATH_TEMPLATE = "/v1/projects/%s/zones";
     public static final String DNS_RECORD_SETS_PATH_TEMPLATE = "/v1/projects/%s/zones/%s/rrsets";
+    public static final String SKE_CLUSTERS_PATH_TEMPLATE = "/v2/projects/%s/regions/%s/clusters";
+    public static final String SKE_CLUSTER_DETAIL_PATH_TEMPLATE = "/v2/projects/%s/regions/%s/clusters/%s";
 
     // Full URL Templates (using default base URLs)
     public static final String IAM_MEMBERS_URL_TEMPLATE = DEFAULT_AUTHORIZATION_API_URL + IAM_MEMBERS_PATH_TEMPLATE;
@@ -53,6 +56,7 @@ public final class StackitConstants {
     public static final String RESOURCE_TYPE_DNS_ZONE = "dns-zone";
     public static final String RESOURCE_TYPE_DNS_RECORD_SET = "dns-record-set";
     public static final String RESOURCE_TYPE_DATABASE = "database";
+    public static final String RESOURCE_TYPE_SKE = "ske";
 
     // Default Regions
     public static final String REGION_EU01 = "eu01";
@@ -234,6 +238,72 @@ public final class StackitConstants {
      */
     public static String formatDnsRecordSetsUrl(final String projectId, final String zoneId) {
         return formatDnsRecordSetsUrl(DEFAULT_DNS_API_URL, projectId, zoneId);
+    }
+
+    /**
+     * Formats the relative endpoint path to list SKE clusters for a project and region.
+     *
+     * @param projectId the project UUID string
+     * @param region    the canonical region identifier (defaults to {@link #DEFAULT_REGION} when blank)
+     * @return the endpoint path
+     */
+    public static String formatSkeClustersPath(final String projectId, final String region) {
+        final String effectiveRegion = (region != null && !region.isBlank()) ? region.trim().toLowerCase() : DEFAULT_REGION;
+        return String.format(SKE_CLUSTERS_PATH_TEMPLATE, projectId, effectiveRegion);
+    }
+
+    /**
+     * Formats the relative endpoint path to fetch details for a single SKE cluster.
+     *
+     * @param projectId   the project UUID string
+     * @param region      the canonical region identifier (defaults to {@link #DEFAULT_REGION} when blank)
+     * @param clusterName the SKE cluster name
+     * @return the endpoint path
+     */
+    public static String formatSkeClusterDetailPath(final String projectId, final String region, final String clusterName) {
+        final String effectiveRegion = (region != null && !region.isBlank()) ? region.trim().toLowerCase() : DEFAULT_REGION;
+        return String.format(SKE_CLUSTER_DETAIL_PATH_TEMPLATE, projectId, effectiveRegion, clusterName);
+    }
+
+    /**
+     * Formats the full URL to list SKE clusters for a project and region.
+     *
+     * @param baseUrl   the SKE API base URL (or null for default)
+     * @param projectId the project UUID string
+     * @param region    the canonical region identifier
+     * @return the full URL
+     */
+    public static String formatSkeClustersUrl(final String baseUrl, final String projectId, final String region) {
+        final String base = (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.replaceAll("/+$", "") : DEFAULT_SKE_API_URL;
+        return base + formatSkeClustersPath(projectId, region);
+    }
+
+    /**
+     * Formats the full URL to list SKE clusters using the default SKE API base URL.
+     *
+     * @param projectId the project UUID string
+     * @param region    the canonical region identifier
+     * @return the full URL
+     */
+    public static String formatSkeClustersUrl(final String projectId, final String region) {
+        return formatSkeClustersUrl(DEFAULT_SKE_API_URL, projectId, region);
+    }
+
+    /**
+     * Formats the full URL to fetch details for a single SKE cluster.
+     *
+     * @param baseUrl     the SKE API base URL (or null for default)
+     * @param projectId   the project UUID string
+     * @param region      the canonical region identifier
+     * @param clusterName the SKE cluster name
+     * @return the full URL
+     */
+    public static String formatSkeClusterDetailUrl(final String baseUrl,
+                                                   final String projectId,
+                                                   final String region,
+                                                   final String clusterName) {
+        final String base = (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.replaceAll("/+$", "") : DEFAULT_SKE_API_URL;
+        return base + formatSkeClusterDetailPath(projectId, region, clusterName);
     }
 
     /**

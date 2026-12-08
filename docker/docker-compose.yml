@@ -48,6 +48,8 @@ services:
       - STACKIT_DNS_DELAY=${STACKIT_DNS_DELAY:-4m}
       - STACKIT_BILLING_SCHEDULE=1h
       - STACKIT_BILLING_DELAY=${STACKIT_BILLING_DELAY:-4m30s}
+      - STACKIT_SKE_SCHEDULE=1h
+      - STACKIT_SKE_DELAY=${STACKIT_SKE_DELAY:-5m}
     depends_on:
       database:
         condition: service_healthy

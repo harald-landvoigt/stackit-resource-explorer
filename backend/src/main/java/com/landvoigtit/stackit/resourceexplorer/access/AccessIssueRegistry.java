@@ -24,6 +24,7 @@ public class AccessIssueRegistry {
             StackitConstants.RESOURCE_TYPE_IAM,
             StackitConstants.RESOURCE_TYPE_DNS_ZONE,
             StackitConstants.RESOURCE_TYPE_DATABASE,
+            StackitConstants.RESOURCE_TYPE_SKE,
             StackitConstants.RESOURCE_TYPE_BILLING
     );
 

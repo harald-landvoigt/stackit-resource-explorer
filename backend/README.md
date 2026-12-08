@@ -14,7 +14,7 @@ Runs the application with hot-reload enabled and starts testcontainers Dev Servi
 > **_NOTE:_** The Quarkus Dev UI is available at <http://localhost:8080/q/dev/>.
 
 #### Testing
-Executes unit tests and integration tests against containerized PostgreSQL and mocked/live STACKIT APIs (232 tests):
+Executes unit tests and integration tests against containerized PostgreSQL and mocked/live STACKIT APIs:
 ```bash
 ./mvnw test
 ```
@@ -60,7 +60,8 @@ Each scraper implements independent schedules (configurable via `application.pro
 | `StorageResourceScraper` | `storage` | Object Storage API (`/v1/projects/{projectId}/buckets`) | `1h` |
 | `IamResourceScraper` | `iam` | Authorization API (`/v2/project/.../members`) & Service Account API | `1h` |
 | `DnsResourceScraper` | `dns-zone` / `dns-record-set` | DNS API (`/v1/projects/{projectId}/zones`) | `1h` |
-| `DatabaseResourceScraper` | `database` | PostgreSQL Flex, SQL Server Flex, MongoDB Flex, OpenSearch & MariaDB APIs | `1h` |
+| `DatabaseResourceScraper` | `database` | PostgreSQL Flex, SQL Server Flex, MongoDB Flex, OpenSearch, MariaDB & Key-Value Store (Valkey) APIs | `1h` |
+| `SkeResourceScraper` | `ske` | STACKIT Kubernetes Engine (SKE) v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`) | `1h` |
 | `BillingResourceScraper` | `billing` / `billing-org` | Cost API v3 (`/v3/costs/{customerAccountId}`) | `1h` |
 
 #### Public IP Scraper Details
@@ -183,6 +184,15 @@ Each scraper implements independent schedules (configurable via `application.pro
 - Robust fault isolation: projects without activated database services (HTTP 404) trigger clean soft-deletion of missing instances without noise; permission restrictions (HTTP 403) are recorded in the `AccessIssueRegistry`.
 - Cognitive Complexity (< 15) maintained across pagination, detail merging, and engine dispatch routines.
 
+#### SKE (Kubernetes) Scraper Details
+- Queries STACKIT Kubernetes Engine v2 clusters (`/v2/projects/{projectId}/regions/{region}/clusters`) across **all** accessible projects (`StackitProjectDiscoveryService.discoverProjects()`) and **all** configured regions (`stackit.regions`, e.g., `eu01`, `eu02`, or additional regions).
+- Uses region-prefixed `resourceId` (`<region>/<clusterName>`) and deterministic UUIDs (`<projectId>/<region>/<clusterName>`) so identically named clusters across regions never collide.
+- Captures Kubernetes control-plane versions, node pool topologies and autoscaling rollups (`nodepoolCount`, `minNodesTotal`, `maxNodesTotal`), maintenance windows & auto-updates, hibernation states & schedules, egress/pod CIDRs, and extensions (`acl`, `observability`, `dns`).
+- Cross-references cluster `network.id` against active `network-vpc` entities in PostgreSQL to resolve `matchedVpcName`.
+- Evaluates API server and cluster security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
+- Strictly read-only: never calls `/credentials`, `/kubeconfig`, or `/rotate-credentials`.
+- Isolates per-project and per-region failures: disabled services (HTTP 404) are logged at `INFO` and allow clean `softDeleteMissing`, while HTTP 401/403, 5xx/IOException, or truncated paging sets `context.succeeded = false` and skips `softDeleteMissing` so live clusters are never wrongly marked deleted.
+
 #### Pagination & Scrape Completeness
 Every list call is fully paged so no resource is missed. This matters for correctness, not just coverage: after a successful scrape, `softDeleteMissing` soft-deletes every resource that was not returned, so a truncated listing would wrongly mark live resources as deleted.
 
@@ -192,6 +202,7 @@ Every list call is fully paged so no resource is missed. This matters for correc
 | Application Load Balancer API | Cursor paging: `pageSize=1000` (API maximum), follows `nextPageId` until absent. A repeated `nextPageId` aborts the loop. |
 | DNS API (zones, record sets) | Page-number paging (`page`, `pageSize=100`) until `totalPages` is reached. |
 | Managed Database APIs | Page-number paging (`page`, `size=100`) until `pagination.totalPages`; when that metadata is missing, continues while `count` / `pagination.totalRows` exceeds the items collected. Stops when a page yields no new instance IDs (API ignoring `page`) and after a hard cap of 10,000 pages. |
+| SKE (Kubernetes) v2 API | Initial request uses no query params (unpaged by default); automatically follows cursor/token (`nextPageId` / `nextPageToken` / `nextCursor` / `cursor`), offset/limit, or page-number (`totalPages` / count fallback) pagination when returned, deduplicates cluster keys, stops on ignored pages, and throws `TruncatedListingException` on repeated cursors or the 10,000-page safety cap so `softDeleteMissing` is skipped. |
 | IaaS (servers, volumes, networks, public IPs) | Not paged by the API: a single call returns the complete list. |
 | Object Storage (buckets, credentials groups, access keys) | Not paged by the API: a single call returns the complete list. |
 | Authorization / Service Account / Cost APIs | Consumed as single, unpaged responses. |
@@ -200,8 +211,8 @@ Every list call is fully paged so no resource is missed. This matters for correc
 All scraper jobs and backend domain services adhere to uniform coding, quality, and fault-isolation standards:
 - **Cognitive Complexity (< 15)**: Every method must maintain a Cognitive Complexity strictly `< 15` (enforcing SonarLint rule `java:S3776`). Workflows with nested branching, loops, or complex error handling must be decomposed into cohesive single-responsibility helper methods.
 - **Java 21 Virtual Threads**: Outbound HTTP requests during fan-out inspection—such as service account token and key auditing in `IamResourceScraper` and S3 bucket ACL/policy queries in `StorageResourceScraper`—are executed concurrently on lightweight Java 21 Virtual Threads (`Executors.newVirtualThreadPerTaskExecutor()`), drastically reducing thread contention and wall-clock scraping time.
-- **Concurrency Control & Thundering Herd Protection**: All 10 scrapers implement `concurrentExecution = Scheduled.ConcurrentExecution.SKIP` alongside `AtomicBoolean` run guards to prevent overlapping runs when operations exceed standard intervals.
-- **Staggered Startup Delays**: Scrapers configure staggered startup delays (`stackit.*.delay` spanning `0s` to `4m30s`) so scrapers start predictably without competing for network I/O or CPU, while respecting dependency order (e.g. Compute runs before Disks and Public IPs).
+- **Concurrency Control & Thundering Herd Protection**: All 11 scrapers implement `concurrentExecution = Scheduled.ConcurrentExecution.SKIP` alongside `AtomicBoolean` run guards to prevent overlapping runs when operations exceed standard intervals.
+- **Staggered Startup Delays**: Scrapers configure staggered startup delays (`stackit.*.delay` spanning `0s` to `5m`) so scrapers start predictably without competing for network I/O or CPU, while respecting dependency order (e.g. Compute runs before Disks and Public IPs; VPCs run before SKE).
 - **HTTP Client & Service Account Key Caching**: `StackitSdkConfig` caches parsed service account JSON credentials to eliminate repeated disk I/O. Outbound OkHttp calls share a single centralized client instance with connection pooling, 15s connect, 30s read/write, and 60s call timeouts.
 - **Operational Progress (`INFO`)**: Scraping phase transitions (start, project discovery, completion), target database type and region dispatch, and counts of scraped resources per service and project are logged at `INFO` level.
 - **Permission Denials (`WARN`)**: When encountering HTTP `401` or `403` (Unauthorized, Forbidden) for any target project or region, scrapers log a structured warning including the project ID, region, and error payload. The failure is isolated—the scraper continues processing remaining projects.
@@ -238,6 +249,9 @@ All scraper jobs and backend domain services adhere to uniform coding, quality, 
 | `stackit.dns.delay` | `STACKIT_DNS_DELAY` | `4m` | Startup delay before initial DNS scrape |
 | `stackit.billing.schedule` | `STACKIT_BILLING_SCHEDULE` | `1h` | Interval or cron for Billing / Cost Scraper |
 | `stackit.billing.delay` | `STACKIT_BILLING_DELAY` | `4m30s` | Startup delay before initial billing scrape |
+| `stackit.ske.schedule` | `STACKIT_SKE_SCHEDULE` | `1h` | Interval or cron for SKE (Kubernetes) Scraper (`1h`, cron, or `off`) |
+| `stackit.ske.delay` | `STACKIT_SKE_DELAY` | `5m` | Startup delay before initial SKE scrape |
+| `stackit.ske.api-url` | `STACKIT_SKE_API_URL` | `https://ske.api.stackit.cloud` | Base URL for STACKIT Kubernetes Engine (SKE) v2 API |
 | `stackit.database.postgres-url` | `STACKIT_DATABASE_POSTGRES_URL` | `https://postgres-flex-service.api.stackit.cloud` | Base URL for PostgreSQL Flex API |
 | `stackit.database.mongodb-url` | `STACKIT_DATABASE_MONGODB_URL` | `https://mongodb-flex-service.api.stackit.cloud` | Base URL for MongoDB Flex API |
 | `stackit.database.opensearch-url` | `STACKIT_DATABASE_OPENSEARCH_URL` | `https://opensearch.api.stackit.cloud` | Base URL for OpenSearch API |
@@ -267,7 +281,7 @@ Schedules accept standard Quarkus interval strings (`1h`, `30m`), standard cron 
   - Batch persistence is supported through `persistOrUpdateAll`.
 - **Full-Text Search & Lifecycle**:
   - Uses a stored generated `tsvector` column (`search_vector`) indexed with PostgreSQL GIN (`USING gin (search_vector)`). Includes soft-deleted items (`deletedAt != null`) in both full-text search and aggregations to provide an uncompromised resource audit trail.
-  - Ranked using `ts_rank` evaluated against `websearch_to_tsquery('simple', query)`.
+  - Ranked using `ts_rank` evaluated against `websearch_to_tsquery('english', query)`.
 
 ---
 
@@ -280,10 +294,10 @@ Searches discovered resources using Full-Text Search.
 - **Capped Result Set**: Capped at 100 resources (`LIMIT 100`) for low-latency response times and consistent browser rendering.
 - **Soft-Deletion Visibility**: Returns active and soft-deleted resources (marked with `deletedAt`), allowing full lifecycle visibility without requiring specialized filter syntax.
 - **Unified Aggregations**: Returns exact total count and multi-dimensional aggregations (including soft-deleted items) computed in a single query via `GROUPING SETS`:
-  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Invoices*, *Networks*, *IAM Policies*).
+  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *Invoices*, *Networks*, *IAM Policies*).
   - `projectAggregations`: Counts by STACKIT project (*resource-explorer*, *sandbox-1*, *sandbox-2*, *Global / No Project*) with project IDs resolved to human-readable names via `StackitProjectDiscoveryService`.
   - `regionAggregations`: Counts by normalized cloud region (`eu01`, `eu02`, `global`).
-  - `statusAggregations`: Counts by resource lifecycle state (*ACTIVE*, *RUNNING*, *AVAILABLE*, *DELETED*).
+  - `statusAggregations`: Counts by resource lifecycle state (*ACTIVE*, *RUNNING*, *AVAILABLE*, *HEALTHY*, *HIBERNATED*, *UNHEALTHY*, *DELETED*).
 
 > [!NOTE]
 > **Read-Only API**: Mutation endpoints (e.g. `POST /resources`) are not exposed. Data ingestion is handled exclusively through authenticated internal scrapers.

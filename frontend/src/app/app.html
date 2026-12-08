@@ -241,6 +241,7 @@
                         <span class="resource-name font-bold">
                           <mat-icon *ngIf="isDnsZone(res)" class="dns-icon text-orange">dns</mat-icon>
                           <mat-icon *ngIf="isDnsRecordSet(res)" class="dns-record-icon text-orange">tag</mat-icon>
+                          <mat-icon *ngIf="isSkeCluster(res)" class="dns-record-icon text-orange">hub</mat-icon>
                           {{ res.name }}
                         </span>
                         <mat-chip-set>
@@ -368,10 +369,48 @@
                               </mat-chip>
                             </ng-container>
                           </ng-container>
+                          <ng-container *ngIf="isSkeCluster(res)">
+                            <ng-container *ngIf="getSkeClusterData(res) as skeData">
+                              <mat-chip *ngIf="skeData.kubernetesVersion" class="ske-version-badge" [title]="'Kubernetes version ' + skeData.kubernetesVersion">
+                                <mat-icon class="chip-safe-icon">hub</mat-icon>
+                                K8s {{ skeData.kubernetesVersion }}
+                              </mat-chip>
+                              <mat-chip *ngIf="skeData.nodepoolCount" class="ske-nodes-badge" [title]="'Configured node pools and autoscaling bounds'">
+                                <mat-icon class="chip-safe-icon">memory</mat-icon>
+                                {{ formatSkeNodepoolSummary(skeData) }}
+                              </mat-chip>
+                              <mat-chip *ngIf="isSkeHibernated(res)" class="ske-hibernated-badge" title="Cluster is hibernated">
+                                <mat-icon class="chip-safe-icon">bedtime</mat-icon>
+                                Hibernated
+                              </mat-chip>
+                              <mat-chip *ngIf="isSkePrivateSna(res)" class="private-badge" title="Private control plane via STACKIT Network Area (SNA)">
+                                <mat-icon class="chip-safe-icon">lock</mat-icon>
+                                Private (SNA)
+                              </mat-chip>
+                              <mat-chip *ngIf="isSkeAclRestricted(res)" class="private-badge" title="API server protected by ACL CIDRs">
+                                <mat-icon class="chip-safe-icon">shield</mat-icon>
+                                ACL Restricted
+                              </mat-chip>
+                              <mat-chip *ngIf="isSkeAclAllowAll(res)" class="public-badge" title="ACL allows all traffic (0.0.0.0/0 or ::/0)">
+                                <mat-icon class="chip-warning-icon">public</mat-icon>
+                                ACL Allow-All
+                              </mat-chip>
+                              <mat-chip *ngIf="isSkePublicWithoutAcl(res)" class="public-badge" title="Public Kubernetes API server without ACL restrictions">
+                                <mat-icon class="chip-warning-icon">public</mat-icon>
+                                Public API (No ACL)
+                              </mat-chip>
+                              <mat-chip *ngIf="skeData.matchedVpcName" class="dns-zone-link-badge" [title]="'VPC Network: ' + skeData.matchedVpcName + ' (' + skeData.networkId + ')'">
+                                <mat-icon class="chip-safe-icon">lan</mat-icon>
+                                VPC: {{ skeData.matchedVpcName }}
+                              </mat-chip>
+                            </ng-container>
+                          </ng-container>
                           <mat-chip class="type-chip">{{ res.type }}</mat-chip>
                           <mat-chip class="status-chip"
                                     [class.deleted-status]="!!res.deletedAt"
-                                    [class.active-status]="!res.deletedAt && (res.status === 'active' || res.status === 'paid' || res.status === 'ACTIVE')">
+                                    [class.hibernated-status]="!res.deletedAt && res.status === 'HIBERNATED'"
+                                    [class.unhealthy-status]="!res.deletedAt && res.status === 'UNHEALTHY'"
+                                    [class.active-status]="!res.deletedAt && (res.status === 'active' || res.status === 'paid' || res.status === 'ACTIVE' || res.status === 'HEALTHY')">
                             <mat-icon *ngIf="res.deletedAt" class="chip-warning-icon">delete_outline</mat-icon>
                             {{ res.deletedAt ? 'DELETED' : res.status }}
                           </mat-chip>
@@ -417,7 +456,7 @@
                           <span class="section-title text-orange font-medium">Metadata:</span>
                           <div class="metadata-grid">
                             @for (key of getObjectKeys(res.data); track key) {
-                              <div *ngIf="key !== 'amount' && key !== 'currency' && key !== 'bucketPolicy' && key !== 'acl' && key !== 'securityFindings' && key !== 'retention' && key !== 'publicIpHistory' && key !== 'publicIps' && key !== 'recordSets' && key !== 'imageUrl' && res.data[key] !== '' && res.data[key] !== null" class="meta-item">
+                              <div *ngIf="key !== 'amount' && key !== 'currency' && key !== 'bucketPolicy' && key !== 'acl' && key !== 'securityFindings' && key !== 'retention' && key !== 'publicIpHistory' && key !== 'publicIps' && key !== 'recordSets' && key !== 'imageUrl' && key !== 'nodepools' && key !== 'hibernationSchedules' && res.data[key] !== '' && res.data[key] !== null" class="meta-item">
                                 <span class="meta-key">{{ key }}:</span>
                                 <span class="meta-val" [class.text-red]="(key === 'status' || key === 'state') && (res.deletedAt || res.data[key] === 'deleted' || res.data[key] === 'DELETED')">{{ (key === 'status' || key === 'state') && res.deletedAt ? 'deleted' : formatMetaValue(res.data[key]) }}</span>
                               </div>
@@ -581,6 +620,84 @@
                                 }
                               </tbody>
                             </table>
+                          </div>
+                        </div>
+
+                        <!-- SKE Cluster Details Toggle -->
+                        <div *ngIf="hasSkeDetails(res)" class="dns-record-sets-toggle">
+                          <button mat-stroked-button class="toggle-records-btn border-orange" (click)="toggleSkeDetails(res.id)">
+                            <mat-icon>{{ isSkeExpanded(res.id) ? 'expand_less' : 'expand_more' }}</mat-icon>
+                            <span>{{ isSkeExpanded(res.id) ? 'Hide Cluster Details' : 'View Cluster Details (' + (getSkeClusterData(res)?.nodepoolCount ?? 0) + ' Pools)' }}</span>
+                          </button>
+                        </div>
+
+                        <!-- Expandable SKE Cluster Details Container -->
+                        <div *ngIf="isSkeCluster(res) && isSkeExpanded(res.id) && getSkeClusterData(res) as skeData" class="dns-records-details border-orange">
+                          <div *ngIf="skeData.securityFindings && skeData.securityFindings.length > 0" class="findings-section">
+                            <div class="findings-title text-orange font-bold">
+                              <mat-icon class="finding-warn-icon">security</mat-icon>
+                              Security Findings:
+                            </div>
+                            <div class="findings-list">
+                              @for (finding of skeData.securityFindings; track finding) {
+                                <span class="finding-chip">
+                                  <mat-icon class="finding-icon">warning_amber</mat-icon>
+                                  {{ finding }}
+                                </span>
+                              }
+                            </div>
+                          </div>
+
+                          <div *ngIf="getSkeNodepools(res).length > 0">
+                            <div class="section-title text-orange font-bold">Node Pools:</div>
+                            <div class="records-table-container">
+                              <table class="records-table ske-nodepools-table">
+                                <thead>
+                                  <tr>
+                                    <th>Name</th>
+                                    <th>Machine Type</th>
+                                    <th>OS Image</th>
+                                    <th>Scaling (Min-Max)</th>
+                                    <th>Volume</th>
+                                    <th>Zones</th>
+                                    <th>CRI</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  @for (pool of getSkeNodepools(res); track (pool.name || $index)) {
+                                    <tr>
+                                      <td class="rs-name font-bold">{{ pool.name || '-' }}</td>
+                                      <td>{{ pool.machineType || '-' }}</td>
+                                      <td>{{ pool.osName || '-' }}{{ pool.osVersion ? ' ' + pool.osVersion : '' }}</td>
+                                      <td>{{ formatSkePoolScaling(pool) }}</td>
+                                      <td>{{ pool.volumeSize ? pool.volumeSize + ' GB' : '-' }}{{ pool.volumeType ? ' (' + pool.volumeType + ')' : '' }}</td>
+                                      <td>{{ pool.availabilityZones?.length ? pool.availabilityZones?.join(', ') : '-' }}</td>
+                                      <td>{{ pool.cri || '-' }}</td>
+                                    </tr>
+                                  }
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          <div class="resource-details">
+                            <div *ngIf="skeData.maintenanceStart || skeData.autoUpdateKubernetes !== undefined">
+                              <span class="text-orange font-medium">Maintenance:</span>
+                              {{ skeData.maintenanceStart || '-' }} – {{ skeData.maintenanceEnd || '-' }}
+                              | Auto-Update K8s: {{ skeData.autoUpdateKubernetes ?? 'unknown' }}
+                              | Auto-Update OS: {{ skeData.autoUpdateMachineImage ?? 'unknown' }}
+                            </div>
+                            <div *ngIf="getSkeHibernationSchedules(res).length > 0">
+                              <span class="text-orange font-medium">Hibernation Schedules:</span>
+                              @for (sched of getSkeHibernationSchedules(res); track $index) {
+                                <span class="tag-badge">{{ sched.start }} → {{ sched.end }}{{ sched.timezone ? ' (' + sched.timezone + ')' : '' }}</span>
+                              }
+                            </div>
+                            <div *ngIf="skeData.egressAddressRanges?.length || skeData.podAddressRanges?.length || skeData.observabilityEnabled !== undefined">
+                              <span *ngIf="skeData.egressAddressRanges?.length"><span class="text-orange font-medium">Egress CIDRs:</span> {{ skeData.egressAddressRanges?.join(', ') }}</span>
+                              <span *ngIf="skeData.podAddressRanges?.length"> | <span class="text-orange font-medium">Pod CIDRs:</span> {{ skeData.podAddressRanges?.join(', ') }}</span>
+                              <span *ngIf="skeData.observabilityEnabled !== undefined"> | <span class="text-orange font-medium">Observability:</span> {{ skeData.observabilityEnabled ? 'Enabled' : 'Disabled' }}</span>
+                            </div>
                           </div>
                         </div>
                       </div>

@@ -34,6 +34,9 @@ public class ResourceScrapersTest {
     IamResourceScraper iamScraper;
 
     @Inject
+    com.landvoigtit.stackit.resourceexplorer.ske.SkeResourceScraper skeScraper;
+
+    @Inject
     StackitResourceRepository repository;
 
     @Test
@@ -70,5 +73,11 @@ public class ResourceScrapersTest {
     public final void testIamScrape() {
         iamScraper.scrape();
         assertFalse(repository.listAll().isEmpty(), "Should have persisted scraped IAM resources");
+    }
+
+    @Test
+    public final void testSkeScrape() {
+        skeScraper.scrape();
+        assertFalse(repository.listAll().isEmpty(), "Should have persisted scraped SKE cluster resources");
     }
 }

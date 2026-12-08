@@ -262,6 +262,12 @@ public class StackitResourceService {
             case "db":
             case "dbs":
                 return "Databases";
+            case "ske":
+            case "kubernetes":
+            case "k8s":
+            case "cluster":
+            case "clusters":
+                return "Kubernetes Clusters";
             default:
                 return Character.toUpperCase(type.charAt(0)) + type.substring(1) + "s";
         }
