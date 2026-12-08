@@ -99,7 +99,7 @@ public class PublicIpResourceScraperUnitTest {
 
     @Test
     public void testSuccessfulScrapeRegistersSuccess() throws Exception {
-        final PublicIp ip = new PublicIp(UUID.randomUUID(), "193.148.160.20");
+        final PublicIp ip = new PublicIp(null, UUID.randomUUID(), "193.148.160.20", null);
         final PublicIpListResponse response = new PublicIpListResponse();
         response.setItems(List.of(ip));
 
