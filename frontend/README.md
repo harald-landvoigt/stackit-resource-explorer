@@ -30,7 +30,7 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
 - **Mobile-Adaptive**: Smooth horizontal scrolling and auto-adjusted padding on smaller viewports (`<= 600px`).
 
 ### 3. Resource Explorer Tab
-- **Real-Time Search Bar**: Full-text searching across resource name, type, region, status, tags, and data attributes via PostgreSQL FTS. Also resolves human-readable project names (e.g. `sandbox-1`) directly to project IDs.
+- **Real-Time Search Bar**: Full-text searching across resource name, type, region, status, tags, and data attributes via PostgreSQL FTS. Also resolves human-readable project names (e.g. `prod-platform`) directly to project IDs.
 - **Search & Filter Deep-Linking (`/?q=...&type=...&tab=...`)**:
   - **Shareable State URLs**: Search queries (`q`), sidebar aggregation facets (`type`, `project`, `region`, `status`), active tab (`tab=billing`, `tab=access`), and Access Issues filters (`aq`, `amode`) synchronize with browser URL query parameters in real time.
   - **Copy Share Link Button**: Instant one-click **Share** button (`.share-link-button`) situated beside the Search button (and in the Access Issues control bar) that copies the full deep-linked URL to the clipboard with animated green confirmation (`Copied!`).
@@ -47,8 +47,8 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
   - Active facet filters are displayed in a prominent bar above the resource list as removable chips (`Type: ...`, `Project: ...`, `Region: ...`, `State: ...`) alongside a **Clear all** button.
   - Allows rapid drill-down without manual typing.
 - **Summary Aggregations Card (Left Column)**: Stacked sections displaying exact backend-computed breakdowns across the full dataset. Features a responsive height constraint (`max-height: 70vh` on desktop, `45vh` on mobile) with a custom orange scrollbar matching the resource explorer:
-  - **By Resource Type**: Interactive counts for *VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *Invoices*, *Networks*, *IAM Policies*.
-  - **By Project**: Interactive counts partitioned per STACKIT project (e.g. *resource-explorer*, *sandbox-1*, *sandbox-2*, or *Global / No Project*) with project IDs resolved to human-readable names.
+  - **By Resource Type**: Interactive counts for *VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *VPCs*, *Load Balancers*, *Invoices*, *IAM Policies*.
+  - **By Project**: Interactive counts partitioned per STACKIT project (e.g. *prod-platform*, *staging-apps*, or *Global / No Project*) with project IDs resolved to human-readable names.
   - **By Region**: Normalized canonical regions displayed with country labels: `eu01 (Germany)`, `eu02 (Austria)`, and `global`.
   - **By State**: Interactive counts by status and lifecycle (*ACTIVE*, *RUNNING*, *AVAILABLE*, *Ready*, *HEALTHY*, *HIBERNATED*, *UNHEALTHY*, and *DELETED* with red accent).
 - **Discovered Resources Card (Right Column)**: Scrollable list of resource cards capped at 100 elements for optimal browser performance, showing `"Showing X of Y items"` subtitle when capped:
@@ -57,13 +57,13 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
     - 🟢 **`[Attached: <serverName>]`** (`.attached-badge`): Safe green badge displaying the parent VM name.
     - 🔵 **`[Boot Disk]`** (`.boot-badge`): Blue badge designating root operating system boot volumes.
   - **Database Badges**: Managed databases render engine-specific badges:
-    - 🗄️ **`[<Engine> <Version>]`** (`.db-engine-badge` with per-engine color variants and icons for PostgreSQL, MongoDB, OpenSearch, MariaDB, SQL Server, and Key-Value Store / Valkey).
-    - ⚡ **`[<flavor>]`** (`.db-flavor-badge`): Sizing flavor or CPU/RAM specification.
-    - 💾 **`[<storage> GB]`** (`.db-storage-badge`): Provisioned storage capacity.
-    - 🔄 **`[<replicas> Replicas]`** (`.db-replica-badge`): High-availability replica count (when > 1).
+    - 🗄️ **`[<Engine> <Version>]`** (`.database-engine-badge` with dynamic icons for PostgreSQL, MongoDB, OpenSearch, MariaDB, SQL Server, and Key-Value Store / Valkey).
+    - ⚡ **`[<flavor>]`** (`.database-flavor-badge`): Sizing flavor or CPU/RAM specification.
+    - 💾 **`[<storage> GB]`** (`.database-storage-badge`): Provisioned storage capacity.
+    - 🔄 **`[<replicas> Nodes]`** (`.database-replicas-badge`): High-availability replica count (when > 1).
   - **Public IP Badges**: Public IPs render dedicated color-coded chips:
-    - 🟢 **`[Attached (VM: <serverName>)]`** (`.attached-badge`): Green badge indicating binding to a VM instance.
-    - 🟣 **`[Unattached / Floating]`** (`.unattached-ip-badge`): Purple badge identifying idle/floating IP allocations.
+    - 🟢 **`[Attached: <serverName>]`** (`.attached-badge`, or `[Attached]` when `serverName` is absent): Green badge indicating binding to a VM or network interface.
+    - 🟡 **`[Unattached]`** (`.unattached-badge`): Warning badge identifying idle/floating IP allocations.
   - **S3 Access Key Badges**: Persistent S3 access keys render color-coded identity chips:
     - 🔷 **`[S3 Key: <groupName>]`** (`.s3key-badge`): Sky-blue badge showing the parent credentials group.
     - 🔴 **`[EXPIRED]`** (`.expired-badge`): Warning badge for expired access keys.
@@ -71,9 +71,9 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
     - ☸️ **`[K8s <version>]`** (`.ske-version-badge`): Kubernetes control plane version.
     - 🧩 **`[<N> Pools (<min>-<max> Nodes)]`** (`.ske-nodes-badge`): Node pool count and autoscaling bounds summary.
     - 🌙 **`[Hibernated]`** (`.ske-hibernated-badge`): Highlighted when the cluster is currently hibernated.
-    - 🔒 **`[Private (SNA)]`** / **`[ACL Restricted]`** (`.private-badge`) vs 🔴 **`[Public API (No ACL)]`** (`.public-badge`): API server network exposure posture.
+    - 🔒 **`[Private (SNA)]`** / **`[ACL Restricted]`** (`.private-badge`) vs 🔴 **`[ACL Allow-All]`** / **`[Public API (No ACL)]`** (`.public-badge`): API server network exposure posture (`[ACL Allow-All]` highlights ACLs containing `0.0.0.0/0` or `::/0` or `ACL_ALLOW_ALL_CIDR`).
     - 🌐 **`[VPC: <vpcName>]`** (`.dns-zone-link-badge`): Matched VPC network resolved by `networkId`.
-    - **Expandable SKE Inspector**: Displays Security Findings (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`), a full **Node Pools** table (name, machine type, OS image, min-max scaling, volume, availability zones, CRI), maintenance & auto-update settings, hibernation schedules, and egress/pod CIDRs.
+    - **Expandable SKE Inspector**: Displays Security Findings (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`), a full **Node Pools** table (name, machine type, OS image, min-max scaling, volume, availability zones, CRI), maintenance & auto-update settings, hibernation schedules, egress/pod CIDRs, and observability status (`Enabled` / `Disabled`).
   - **Storage Exposure Badges & Policy Viewer**: Object storage buckets display 🔴 **Public**, 🟢 **Private**, or 🟠 **UNKNOWN** badges, retention compliance badges, and an expandable viewer for bucket policies and ACL grantee tables.
   - **Deprecated Auth Warning Chip**: Prominent red/amber `Token Flow (Deprecated)` chip rendered in the card header for any service account or member relying on legacy static tokens.
   - **Status & Type Chips**: Visual status badges with green accents for active states. Soft-deleted resources render a prominent `DELETED` badge (`.deleted-status`) with a `delete_outline` icon, accompanied by a red card accent (`.deleted-card`).
@@ -108,7 +108,7 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
   - Elevated Surfaces: `#101010`, `#121212`, `#1c1c1c`
   - Accent Color: Deep Orange (`#ff6f00` / `#ff851b`)
   - Text: High-contrast white (`#ffffff`) and soft silver (`#e2e8f0` / `#d6d6d6`)
-- **Component Styling**: Angular Material components (`mat-toolbar`, `mat-card`, `mat-chips`, `mat-tab-group`, `mat-form-field`) customized via SCSS custom properties and targeted overrides. Features dedicated `.deprecated-chip` warning badges, `.unattached-badge`, `.attached-badge`, `.boot-badge`, `.unattached-ip-badge`, `.s3key-badge`, `.expired-badge`, `.ske-version-badge`, `.ske-nodes-badge`, `.ske-hibernated-badge`, `.hibernated-status`, `.unhealthy-status`, `.tokenflow-filter-btn`, `.keyflow-filter-btn`, `.public-filter-btn`, `.unattached-filter-btn`, `.unattached-ip-filter-btn`, and `.org-row` high-visibility table row styling.
+- **Component Styling**: Angular Material components (`mat-toolbar`, `mat-card`, `mat-chips`, `mat-tab-group`, `mat-form-field`) customized via SCSS custom properties and targeted overrides. Features dedicated `.deprecated-chip` warning badges, `.unattached-badge`, `.attached-badge`, `.boot-badge`, `.database-engine-badge`, `.database-flavor-badge`, `.database-storage-badge`, `.database-replicas-badge`, `.s3key-badge`, `.expired-badge`, `.ske-version-badge`, `.ske-nodes-badge`, `.ske-hibernated-badge`, `.hibernated-status`, `.unhealthy-status`, `.tokenflow-filter-btn`, `.keyflow-filter-btn`, `.public-filter-btn`, `.unattached-filter-btn`, `.unattached-ip-filter-btn`, and `.org-row` high-visibility table row styling.
 - **Performance Budgets**: Strictly meets Angular build budgets (`maximumWarning: 32kB`, `maximumError: 48kB` for component styles) with optimized SCSS structure and global tab navigation theme styles in `styles.scss`.
 
 ---
@@ -133,7 +133,7 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
 - **High-Performance Change Detection & Template Rendering**:
   - `ChangeDetectionStrategy.OnPush`: Enforced on the root `AppComponent` to eliminate unnecessary re-renders.
   - Modern `@for (...; track ...)` Control Flow: Replaced all legacy `*ngFor` directives across resource lists, metadata grids, table rows, and badges with modern built-in `@for` loops and unique entity tracking keys (`res.id`, `issue.id`).
-  - `WeakMap` & `Map` Helper Memoization: View helper functions (e.g. database icon / color styling and tag formatting) memoize lookups to ensure zero redundant object allocations during change detection sweeps.
+  - `WeakMap` & `Map` Helper Memoization: View helper functions memoize expensive lookups (`objectKeysCache` and `ipHistoryCache` via `WeakMap`, and `formattedPolicyCache` via `Map`) to avoid redundant object allocations and JSON formatting during change detection sweeps.
 - **Service Layer**: `ResourceService` encapsulates HTTP communication:
   - `GET /resources?q=...`: Retrieves `ResourceSearchResult` containing capped resources, `totalCount`, and all 4 aggregation arrays.
   - `GET /resources/billing-summary`: Retrieves aggregated calendar-month costs.
@@ -161,7 +161,7 @@ npm start
 Runs at `http://localhost:4200/`. API calls to `/resources` are proxied to `http://localhost:8080` via `proxy.conf.json`.
 
 ### Run Unit Tests (Vitest)
-Unit tests are powered by **Vitest** and Angular Testing Utilities (93 unit tests):
+Unit tests are powered by **Vitest** and Angular Testing Utilities covering the root `App` component and `ResourceService`:
 ```bash
 npm test -- --watch=false
 ```
@@ -180,6 +180,14 @@ The frontend is packaged as a multi-stage Docker build:
 1. **Build Stage**: Compiles the Angular production bundle using `node:22-alpine` with `npm ci --legacy-peer-deps`.
 2. **Runtime Stage**: Serves the static assets via `nginx:alpine` on container port `80` (configured with `default_server`, `server_name _;`, and strict security headers) and reverse-proxies `/resources` requests to the Quarkus backend on `backend:8080`.
 Exposed on host port `${FRONTEND_PORT:-8081}:80`.
+
+---
+
+## Contributing, Security & License
+
+- **Contributing**: See [CONTRIBUTING.md](../CONTRIBUTING.md) for local setup, coding/budget standards, and PR guidelines.
+- **Security**: Report vulnerabilities privately per [SECURITY.md](../SECURITY.md).
+- **License**: Licensed under the **Apache License, Version 2.0** ([LICENSE](../LICENSE)).
 
 ---
 

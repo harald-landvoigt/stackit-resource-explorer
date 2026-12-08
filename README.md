@@ -1,15 +1,26 @@
 # STACKIT Resource Explorer
 
+[![CI Test & Build](https://github.com/harald-landvoigt/stackit-resource-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/harald-landvoigt/stackit-resource-explorer/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+![Java 21 / Quarkus](https://img.shields.io/badge/Backend-Java_21_%2F_Quarkus-ff6f00)
+![Angular 21](https://img.shields.io/badge/Frontend-Angular_21-dd0031)
+[![Container Images](https://img.shields.io/badge/GHCR-Container_Images-181717)](https://github.com/harald-landvoigt/stackit-resource-explorer/pkgs/container/stackit-resource-explorer%2Fbackend)
+
 A comprehensive resource discovery, cataloging, querying, and visual exploration platform designed for the **STACKIT** cloud hyperscaler.
 
 The application consists of a high-performance **Quarkus (Java 21)** backend, an **Angular (Angular Material M3)** frontend with a modern black-and-orange theme, and a **PostgreSQL** relational database.
 
+[Backend Docs](backend/README.md) · [Frontend Docs](frontend/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+
 > [!WARNING]
-> **Early Project Status**: This project is in active, early-stage development. APIs, data schemas, and UI components may evolve rapidly. Feedback, issues, and contributions are welcome!
+> **Early Project Status**: This project is in active, early-stage development. APIs, data schemas, and UI components may evolve rapidly. The web dashboard and REST API currently operate without built-in user authentication—deploy only inside a trusted network or behind an authenticating reverse proxy (see [SECURITY.md](SECURITY.md)). Feedback, issues, and contributions are welcome!
 
 ---
 
 ## UI Preview
+
+> [!NOTE]
+> These screenshots capture an earlier UI release (prior to SKE Kubernetes clusters, Managed Databases, DNS Zones & Record Sets, Access Issues matrix, Share deep-linking, and normalized region labels).
 
 ### 1. Unified Cloud Dashboard & Multi-Dimensional Aggregations
 ![STACKIT Resource Explorer - Overview](docs/assets/Screenshot-1.png)
@@ -87,14 +98,14 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
   - Emits real-time operational `INFO` logs detailing the target project ID, project name, region, and database engine type being scraped.
   - Fault-tolerant design: unactivated services (HTTP 404) trigger clean soft-deletion of decommissioned instances; permission restrictions (HTTP 403) are tracked in the Access Issue Registry.
 - **SKE (STACKIT Kubernetes Engine) Scraper**:
-  - Discovers and catalogs Kubernetes clusters across all accessible projects and configured regions (`eu01`, `eu02`, etc.) via the SKE v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`) with exhaustive multi-style pagination and loop/truncation guards.
-  - Captures Kubernetes control-plane versions, node pool topologies (machine types, OS images, min/max autoscaling capacity, volumes, availability zones, CRI), health states (`HEALTHY`, `HIBERNATED`, `RECONCILING`, `UNHEALTHY`, etc.), maintenance windows, auto-update flags, hibernation schedules, egress/pod CIDRs, and extensions (`acl`, `observability`, `dns`).
-  - Cross-references cluster VPC network IDs against cataloged `network-vpc` entities (`matchedVpcName`) and audits security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
-  - Strictly read-only: never invokes credential or kubeconfig endpoints.
+  - Discovers and catalogs Kubernetes clusters across all accessible projects and configured regions (`eu01`, `eu02`, etc.) via the SKE v2 API (`/v2/projects/{projectId}/regions/{region}/clusters`, plus optional detail lookup), using an unpaged initial request and following cursor/token, offset/limit, or page-number/count-fallback pagination (preserving the server's default page size unless echoed) with deduplication and loop/truncation guards (`softDeleteMissing` skipped on errors or truncated paging).
+  - Assigns region-prefixed `resourceId` values (`<region>/<clusterName>`) and deterministic UUIDs (`<projectId>/<region>/<clusterName>`), capturing normalized health states (`HEALTHY`, `HIBERNATED`, `UNHEALTHY`, `RECONCILING`, `CREATING`, `DELETING`, `HIBERNATING`, `WAKINGUP`, etc.), Kubernetes control-plane versions, node pool topologies and autoscaling rollups (`nodepoolCount`, `minNodesTotal`, `maxNodesTotal`, `availabilityZones`, machine types, OS images, volume types/sizes, CRI, labels/taints), maintenance windows, auto-update flags, hibernation schedules, egress/pod CIDRs, and extensions (`acl`, `observability`/`argus`, `dns`).
+  - Cross-references cluster VPC network IDs against active `network-vpc` entities (`matchedVpcName`), populates searchable FTS tags (`platform=kubernetes`, `k8s-version`, `nodepools`, `nodes-range`, `hibernated`, `acl-enabled`, `access-scope`, `auto-update-k8s`, `auto-update-os`, `observability`, plus cluster labels), and audits security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
+  - Strictly read-only: never invokes `/credentials`, `/kubeconfig`, or `/rotate-credentials` endpoints.
 - **Cost & Consumption Scraper**: Periodically queries the **STACKIT Cost API v3** (`https://cost.api.stackit.cloud/v3/costs/{customerAccountId}`) for the current calendar month in UTC:
   - Catalogs expenses for each project (`billing`) and computes the aggregate organization total (`billing-org`).
   - Automatically converts amounts from cents to EUR.
-  - Features an on-demand fallback: when the `/resources/billing-summary` endpoint is queried, if no records exist in cache yet, it triggers an immediate scrape (guarded with an `AtomicBoolean` run guard and minimum cooldown to prevent DoS amplification).
+  - Runs strictly on its scheduled interval with `AtomicBoolean` and `ConcurrentExecution.SKIP` guards; `GET /resources/billing-summary` serves a pure read-only database query to prevent DoS amplification.
 - **Interactive UI Dashboard**:
   - **High-Value Security & FinOps Quick Filters**:
     - **Public Buckets (Rose)**: 1-click filter for publicly exposed storage buckets (`is-public: true`).
@@ -111,34 +122,35 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - Active facets appear in a prominent filter bar above the search filters with removable chips (`Type: ...`, `Project: ...`, `Region: ...`, `State: ...`) and a **Clear all** button.
     - Facet filters combine seamlessly with the full-text search input and quick filter buttons.
   - **Project Name Full-Text Search Resolution**:
-    - Typing a human-readable project name (e.g. `sandbox-1`) directly in the search bar resolves matching project IDs and returns all resources belonging to that project, in addition to matching direct resource attributes.
+    - Typing a human-readable project name (e.g. `prod-platform`) directly in the search bar resolves matching project IDs and returns all resources belonging to that project, in addition to matching direct resource attributes.
   - **Resource Explorer**: Search and filter discovered resources in real time via PostgreSQL Full-Text Search. Returns results capped at 100 elements for ultra-fast rendering while displaying a `"Showing X of Y items"` indicator. Search queries are capped at 256 characters and up to 10 prefix tokens to protect database evaluation.
   - **Resource Details, Badges & UUIDs**:
     - Displays the exact **Resource UUID** alongside any distinct human-readable **Resource ID** (such as bucket names or IAM accounts). Cleanly formats complex metadata (arrays of IPs/ACLs or flat key-value objects like `labels` and `options` as `key=value, ...`) with responsive text wrapping and excludes blank fields.
     - **Disk Attachment Badges**: VM disks display clear color-coded badges: 🟡 **`[Unattached]`** (amber warning for idle/orphan volumes), 🟢 **`[Attached: <serverName>]`** (green badge with parent VM name), and 🔵 **`[Boot Disk]`** (blue badge for OS root volumes).
-    - **Database Badges**: Managed databases display engine-specific badges: 🗄️ **`[Engine: <engine>]`** (PostgreSQL, MongoDB, OpenSearch, MariaDB, SQL Server, Key-Value Store / Valkey), ⚡ **`[Flavor: <flavor>]`**, 💾 **`[Storage: <size> GB]`**, and 🔄 **`[Replicas: <count>]`**.
-    - **SKE (Kubernetes) Badges & Inspector**: Kubernetes clusters display **`[K8s <version>]`**, **`[<N> Pools (<min>-<max> Nodes)]`**, **`[Hibernated]`**, API access posture (**`[Private (SNA)]`** / **`[ACL Restricted]`** vs warning **`[Public API (No ACL)]`**), and matched **`[VPC: <vpcName>]`** badges alongside an expandable inspector displaying Security Findings, Node Pools table, maintenance/hibernation schedules, and egress/pod CIDRs.
-    - **Public IP Badges**: Public IPs display dedicated badges: 🟢 **`[Attached (VM: <serverName>)]`** (green badge with parent VM name) or 🟣 **`[Unattached / Floating]`** (purple badge for idle/unassigned public IPs).
+    - **Database Badges**: Managed databases display engine-specific badges: 🗄️ **`[<Engine> <Version>]`** (PostgreSQL, MongoDB, OpenSearch, MariaDB, SQL Server, Key-Value Store / Valkey), ⚡ **`[<flavor>]`**, 💾 **`[<storage> GB]`**, and 🔄 **`[<replicas> Nodes]`** (when > 1).
+    - **SKE (Kubernetes) Badges & Inspector**: Kubernetes clusters display **`[K8s <version>]`**, **`[<N> Pools (<min>-<max> Nodes)]`**, **`[Hibernated]`**, API access posture (**`[Private (SNA)]`** / **`[ACL Restricted]`** vs warning **`[ACL Allow-All]`** for `0.0.0.0/0` or `::/0` and **`[Public API (No ACL)]`**), and matched **`[VPC: <vpcName>]`** badges alongside an expandable inspector displaying Security Findings, Node Pools table, maintenance/auto-update settings, hibernation schedules, egress/pod CIDRs, and observability status.
+    - **Public IP Badges**: Public IPs display dedicated badges: 🟢 **`[Attached: <serverName>]`** (or `[Attached]`) and 🟡 **`[Unattached]`** (for idle/floating public IPs).
+    - **DNS Zone & Record Set Badges & Inspector**: DNS zones display **`[PRIMARY]`** / **`[SECONDARY]`**, **`[<N> Records]`**, **`[Public]`** / **`[Private]`**, and an expandable record sets table with `[VM: <serverName>]` / `[Public IP]` infrastructure matches; standalone `dns-record-set` cards display **`[<TYPE>]`**, **`[Zone: <zoneName>]`**, **`[<ttl>s]`**, and infrastructure match badges.
     - **S3 Access Key Badges**: Persistent S3 access keys display color-coded identity chips: 🔷 **`[S3 Key: <groupName>]`** (sky-blue badge with credentials group name) and 🔴 **`[EXPIRED]`** (red warning for expired keys).
     - **Soft-Deleted Resources & Lifecycle Tracking**: Decommissioned resources retain their discovery record with `deletedAt` timestamps. Soft-deleted resources are included in both unfiltered catalog views and text searches, styled with a red `.deleted-card` accent, a distinct `DELETED` status badge (`.deleted-status`) with a `delete_outline` icon, and a `Deleted At: <timestamp>` detail row. Flyway migration `V1.2.1` ensures consistent synchronization between soft-deletion status and internal metadata status. Multi-dimensional aggregations consistently tally all active and deleted resources.
   - **Multi-Dimensional Summary Aggregations**: Backend-calculated exact counts stacked across four distinct dimensions with a responsive scrollable container (`max-height: 70vh`) and custom orange scrollbar matching the resource explorer:
-    - **By Resource Type** (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *Kubernetes Clusters*, *DNS Zones*, *Invoices*, *Networks*, *IAM Policies*)
-    - **By Project** (e.g. *resource-explorer*, *sandbox-1*, *sandbox-2*, or *Global / No Project* with automatic project ID-to-name resolution)
+    - **By Resource Type** (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *Kubernetes Clusters*, *DNS Zones*, *DNS Record Sets*, *VPCs*, *Load Balancers*, *Invoices*, *IAM Policies*)
+    - **By Project** (e.g. *prod-platform*, *staging-apps*, or *Global / No Project* with automatic project ID-to-name resolution)
     - **By Region**: Normalized canonical regions via Flyway `V1.2.2` displayed with intuitive country labels: `eu01 (Germany)`, `eu02 (Austria)`, and `global`.
-    - **By State** (e.g. *ACTIVE*, *RUNNING*, *AVAILABLE*, *Ready*, and *DELETED* with warning accents)
+    - **By State** (e.g. *ACTIVE*, *RUNNING*, *AVAILABLE*, *HEALTHY*, *HIBERNATED*, *UNHEALTHY*, and *DELETED* with warning accents)
   - **Billing Summary**: Aggregated project and organization consumption for the current calendar month in UTC with currency conversions. The Organization total is pinned to the first row, followed by projects ordered descending by costs.
   - **Access Issues View & Project Status Matrix**:
     - Automatically monitors and records scraper permission results (`ACCESSIBLE`, `ACCESS_DENIED`, `NOT_CHECKED`) across all discovered projects and services (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`) in a thread-safe registry.
     - Sanitizes and truncates upstream HTTP error bodies to a maximum of 500 characters, scrubbing reflected headers or internal tokens.
     - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
-    - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), Project × Resource Type status matrix with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table with error logs, HTTP status codes, and search filters.
+    - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
 - **High-Performance Architecture & Flyway Migrations**:
   - **Single-Query Aggregations (`GROUPING SETS`)**: Aggregations across all four dimensions are consolidated into a single native SQL query using PostgreSQL `GROUPING SETS ((type), (region), (status), (project_id))` over a single filtered CTE, eliminating multiple database round-trips.
   - **Write Amplification & GIN Index Elimination**: `StackitResourceRepository.persistOrUpdate` performs diff detection on incoming resources to skip writes when fields have not changed, eliminating unnecessary `tsvector` regeneration and PostgreSQL GIN index churn. Batch persistence is supported via `persistOrUpdateAll`.
   - **Concurrency Control & Thundering Herd Protection**: All 11 scrapers run with `concurrentExecution = Scheduled.ConcurrentExecution.SKIP` and `AtomicBoolean` run guards. Startup delays (`stackit.*.delay`) are staggered (0s to 5m) across scrapers to honor dependency order (e.g. Compute before Public IPs and Disks; VPCs before SKE).
   - **Java 21 Virtual Threads**: Outbound HTTP calls for IAM service account token/key auditing and S3 bucket data-plane enrichment run concurrently on Virtual Threads via `Executors.newVirtualThreadPerTaskExecutor()`.
   - **HTTP & Key Caching**: Re-reading and JSON parsing of the scraper service account keyfile is cached in `StackitSdkConfig`. A shared base `OkHttpClient` is configured with connection pooling, 15s connect, 30s read/write, and 60s call timeouts.
-  - **Frontend Performance**: All template loops use modern Angular `@for (...; track ...)` blocks; `App` runs with `ChangeDetectionStrategy.OnPush`; expensive view helpers are memoized with `WeakMap` and `Map`.
+  - **Frontend Performance**: All template loops use modern Angular `@for (...; track ...)` blocks; `App` runs with `ChangeDetectionStrategy.OnPush`; expensive view helpers (`objectKeysCache`, `ipHistoryCache`, `formattedPolicyCache`) are memoized with `WeakMap` and `Map`.
   - **Versioned Flyway Migrations**:
     - `V1.0.0__init_schema_and_fts_gin_index.sql`: Schema, table, and GIN full-text index.
     - `V1.1.0__cleanup_duplicate_storage_resources.sql`: Deduplication for storage resources.
@@ -147,7 +159,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - `V1.2.2__normalize_region_names.sql`: Normalizes canonical region naming (`eu01`, `eu02`, `global`).
   - Strict baseline control (`quarkus.flyway.baseline-on-migrate=false`) guarantees that initial migrations are never silently skipped on pre-existing non-empty databases.
   - Hibernate ORM runs in `validate` mode to safeguard against schema drift.
-  - **Read-Only API Architecture**: Mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled and on-demand cloud scrapers.
+  - **Read-Only API Architecture**: Mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled cloud scrapers.
 
 ---
 
@@ -164,7 +176,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: OpenID Connect (OIDC) / OAuth2 authentication integrating with STACKIT SSO or enterprise identity providers (e.g. Keycloak, Azure AD/Entra ID), with granular RBAC to scope access (e.g. restricting billing summaries or project visibility by user team).
 
 - **Expanded STACKIT Resource Coverage**:
-  - **Messaging Services**: RabbitMQ service instances (note: PostgreSQL Flex, SQL Server Flex, MongoDB Flex, MariaDB, OpenSearch, Key-Value Store / Valkey, and SKE Kubernetes clusters are already supported; legacy Redis has been deprecated on STACKIT).
+  - **Messaging Services**: RabbitMQ service instances.
   - **Secrets Manager**: Vault instances, active secrets status, and encryption key rotation states.
   - **Observability (Argus / LogMe)**: Centralized monitoring, alerting, and OpenSearch logging clusters.
 
@@ -219,6 +231,7 @@ Access can be granted via **Predefined Roles** or by creating a single **Custom 
 | **Service Accounts & Credentials** | `service-account.viewer` or `service-account.auditor` | `iam.service-account.get`, `iam.service-account.list` |
 | **DNS Zones & Record Sets** | `dns.viewer` or `dns.auditor` | `dns.zone.get`, `dns.zone.list` |
 | **Billing / Cost** | `cost.viewer` or `billing.viewer` | `cost-management.billing.get`, `cost-management.cost-report.schedule.list`, `cost-management.pricing.savings-plan.get`, `cost-management.pricing.savings-plan.list` |
+| **Databases (PostgreSQL Flex, MongoDB Flex, MariaDB, OpenSearch, Valkey)** | `project.auditor` or per-engine viewer/auditor roles | Read access to regional `/v2/projects/{projectId}/regions/{region}/instances` endpoints across configured regions |
 | **Databases (SQL Server Flex)** | `sqlserver-flex.viewer` | `sqlserver-flex.instance.get`, `sqlserver-flex.instance.list`, `sqlserver-flex.database.get`, `sqlserver-flex.flavor.list`, `sqlserver-flex.storage.list`, `sqlserver-flex.backup.list`, `sqlserver-flex.user.list`, `sqlserver-flex.version.list`, `sqlserver-flex.metric.list`, `sqlserver-flex.restore.list`, `sqlserver-flex.role.list`, `sqlserver-flex.collation.list`, `sqlserver-flex.compatlevel.list` |
 | **SKE (Kubernetes)** | `ske.viewer` or `ske.auditor` | `ske.cluster.get`, `ske.cluster.list`, `ske.project.get`, `ske.version.list` |
 | **Server Backup & Update** | `server-backup.viewer`, `server-update.viewer` | `server-backup.backup.*`, `server-backup.backup-schedule.*`, `server-backup.policy.list`, `server-backup.service.get`, `server-update.update.*`, `server-update.update-schedule.*`, `server-update.policy.list`, `server-update.service.get` |
@@ -470,7 +483,7 @@ You can run the entire stack without cloning the repository or installing build 
 If you have cloned the repository and wish to build containers locally from source:
 
 1. **Provide Service Account Key**:
-   - By default, the compose override looks for `.keys/scraper.json` at the repo root (`../../.keys/scraper.json` from `docker/`).
+   - By default, the compose override looks for `../../.keys/scraper.json` relative to `docker/` (i.e. `.keys/scraper.json` one directory above the cloned repository root, keeping credentials outside the git checkout).
    - Or configure your key path using `.env`:
      ```bash
      cd docker
@@ -503,6 +516,9 @@ If you have cloned the repository and wish to build containers locally from sour
 | **Backend** | Internal (`backend:8080`) | Quarkus REST API & Scheduled Scraper Engine (proxied via Nginx `proxy_pass http://backend:8080`) |
 | **Database** | Internal (`database:5432`) | PostgreSQL persistence store (isolated on internal network) |
 
+> [!NOTE]
+> `docker/docker-compose.yml` uses default local development PostgreSQL credentials (`resource-explorer` / `stackit`). Update `POSTGRES_PASSWORD` and `QUARKUS_DATASOURCE_PASSWORD` before deploying beyond local development.
+
 ---
 
 ## Configuration & Environment Variables
@@ -513,11 +529,11 @@ These variables can be set in a `.env` file (see `docker/.env.example`) or passe
 
 | Variable | Default (Standalone) | Default (Local Repo) | Description |
 | :--- | :--- | :--- | :--- |
-| `STACKIT_KEY_FILE` | `./scraper.json` | `../../.keys/scraper.json` | Host path to your STACKIT service account JSON key (supports absolute or relative paths) |
+| `STACKIT_KEY_FILE` | `./scraper.json` | `../../.keys/scraper.json` | Host path to your STACKIT service account JSON key (`../../.keys/scraper.json` resolves to `.keys/scraper.json` one level above the repository root) |
 | `FRONTEND_PORT` | `8081` | `8081` | Host port mapped to Nginx container port `80` (e.g. set `FRONTEND_PORT=80` for direct HTTP access) |
 | `STACKIT_REGIONS` | `eu01,eu02` | `eu01,eu02` | Comma-separated list of STACKIT regions to scrape |
 | `IMAGE_TAG` | `latest` | `latest` | Container image tag pulled from GHCR (`backend` & `frontend`). Supported: `latest`, `edge`, `1`, `1.0`, `1.0.0` |
-| `DB_PASSWORD` | `stackit` | `stackit` | PostgreSQL database password |
+| `STACKIT_*_DELAY` | `0s`–`5m` | `0s`–`5m` | Optional staggered startup delay overrides per scraper (e.g. `STACKIT_COMPUTE_DELAY` through `STACKIT_SKE_DELAY`) |
 
 ### Backend Scraper & Application Variables (Container Level)
 
@@ -527,6 +543,7 @@ The backend can be configured via `application.properties` or overridden with en
 | :--- | :--- | :--- | :--- |
 | `stackit.sdk.service-account-key-path` | `STACKIT_SERVICE_ACCOUNT_KEY_PATH` | `/app/keys/scraper.json` | Internal container path where the service account key is mounted |
 | `stackit.regions` | `STACKIT_REGIONS` | `eu01,eu02` | Comma-separated list of STACKIT regions to scrape for regional services |
+| `stackit.discovery.cache-ttl` | `STACKIT_DISCOVERY_CACHE_TTL` | `10m` | TTL for cached Resource Manager project discovery snapshots |
 | `stackit.storage.s3.endpoint-template` | `STACKIT_S3_ENDPOINT_TEMPLATE` | `https://object.storage.%s.onstackit.cloud` | Regional S3 data-plane endpoint template (`%s` is replaced by region, e.g. `eu01`) |
 | `stackit.compute.schedule` | `STACKIT_COMPUTE_SCHEDULE` | `1h` | Schedule for Compute VM Scraper (`1h`, cron, or `off`) |
 | `stackit.publicips.schedule` | `STACKIT_PUBLICIPS_SCHEDULE` | `1h` | Schedule for Public IP Scraper |
@@ -539,7 +556,12 @@ The backend can be configured via `application.properties` or overridden with en
 | `stackit.database.schedule` | `STACKIT_DATABASE_SCHEDULE` | `1h` | Schedule for Managed Database Scraper (`1h`, cron, or `off`) |
 | `stackit.billing.schedule` | `STACKIT_BILLING_SCHEDULE` | `1h` | Schedule for Cost & Billing Scraper |
 | `stackit.ske.schedule` | `STACKIT_SKE_SCHEDULE` | `1h` | Schedule for SKE (Kubernetes) Scraper |
+| `stackit.ske.delay` | `STACKIT_SKE_DELAY` | `5m` | Startup delay before initial SKE scrape (all 11 scrapers support `stackit.<service>.delay`, staggered `0s`–`5m`; see [backend/README.md](backend/README.md#configuration-properties--environment-variables)) |
 | `stackit.ske.api-url` | `STACKIT_SKE_API_URL` | `https://ske.api.stackit.cloud` | Base URL for SKE v2 API |
+| `stackit.billing.api-url` | `STACKIT_BILLING_API_URL` | `https://cost.api.stackit.cloud` | Base URL for Cost API v3 |
+| `stackit.authorization.api-url` | `STACKIT_AUTHORIZATION_API_URL` | `https://authorization.api.stackit.cloud` | Base URL for IAM Authorization API |
+| `stackit.service-account.api-url` | `STACKIT_SERVICE_ACCOUNT_API_URL` | `https://service-account.api.stackit.cloud` | Base URL for Service Account API |
+| `stackit.dns.api-url` | `STACKIT_DNS_API_URL` | `https://dns.api.stackit.cloud` | Base URL for DNS API |
 | `stackit.database.postgres-url` | `STACKIT_DATABASE_POSTGRES_URL` | `https://postgres-flex-service.api.stackit.cloud` | Base URL for PostgreSQL Flex API |
 | `stackit.database.mongodb-url` | `STACKIT_DATABASE_MONGODB_URL` | `https://mongodb-flex-service.api.stackit.cloud` | Base URL for MongoDB Flex API |
 | `stackit.database.opensearch-url` | `STACKIT_DATABASE_OPENSEARCH_URL` | `https://opensearch.api.stackit.cloud` | Base URL for OpenSearch API |
@@ -556,55 +578,64 @@ The backend can be configured via `application.properties` or overridden with en
   {
     "resources": [
       {
-        "id": "9ae87fb6-c501-489c-84f1-bdc367ad44a3",
-        "resourceId": "9ae87fb6-c501-489c-84f1-bdc367ad44a3",
-        "name": "sbx-1-vm-1",
+        "id": "11111111-2222-3333-4444-555555555555",
+        "resourceId": "11111111-2222-3333-4444-555555555555",
+        "name": "app-vm-1",
         "type": "compute",
         "status": "ACTIVE",
-        "region": "eu01-3",
-        "projectId": "f58b4f27-68d7-4bd6-b0f3-2e36a783ad1a",
+        "region": "eu01",
+        "projectId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "projectName": "prod-platform",
         "tags": {
-          "cost-center": "4711",
-          "owner": "harald.landvoigt"
+          "cost-center": "cc-100",
+          "owner": "platform-team"
         },
         "data": {
           "machineType": "g1r.1d",
           "powerStatus": "RUNNING",
           "availabilityZone": "eu01-3",
-          "bootVolumeId": "ad390c83-58d6-46ee-aa5a-9decaddc187f",
-          "attachedVolumes": ["ad390c83-58d6-46ee-aa5a-9decaddc187f"],
-          "ipAddresses": ["192.168.1.10", "193.148.160.5"]
+          "bootVolumeId": "22222222-3333-4444-5555-666666666666",
+          "attachedVolumes": ["22222222-3333-4444-5555-666666666666"],
+          "ipAddresses": ["192.168.1.10", "198.51.100.5"]
         }
       }
     ],
     "totalCount": 1450,
     "typeAggregations": [
-      { "key": "VMs", "count": 850 },
+      { "key": "VMs", "count": 420 },
       { "key": "Public IPs", "count": 120 },
-      { "key": "Buckets", "count": 400 },
-      { "key": "Networks", "count": 150 },
+      { "key": "Buckets", "count": 300 },
+      { "key": "VM Disks", "count": 210 },
+      { "key": "Kubernetes Clusters", "count": 25 },
+      { "key": "Databases", "count": 65 },
+      { "key": "DNS Zones", "count": 40 },
+      { "key": "DNS Record Sets", "count": 110 },
+      { "key": "VPCs", "count": 50 },
+      { "key": "Load Balancers", "count": 30 },
+      { "key": "Invoices", "count": 30 },
       { "key": "IAM Policies", "count": 50 }
     ],
     "projectAggregations": [
-      { "key": "resource-explorer", "count": 750 },
-      { "key": "sandbox-1", "count": 500 },
-      { "key": "sandbox-2", "count": 150 },
-      { "key": "Global / No Project", "count": 50 }
+      { "key": "prod-platform", "count": 850, "rawKey": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+      { "key": "staging-apps", "count": 550, "rawKey": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff" },
+      { "key": "Global / No Project", "count": 50, "rawKey": "Global / No Project" }
     ],
     "regionAggregations": [
-      { "key": "eu01-3", "count": 850 },
-      { "key": "eu01", "count": 550 },
-      { "key": "global", "count": 50 }
+      { "key": "eu01 (Germany)", "count": 1100, "rawKey": "eu01" },
+      { "key": "eu02 (Austria)", "count": 300, "rawKey": "eu02" },
+      { "key": "global", "count": 50, "rawKey": "global" }
     ],
     "statusAggregations": [
-      { "key": "ACTIVE", "count": 900 },
-      { "key": "RUNNING", "count": 500 },
+      { "key": "ACTIVE", "count": 800 },
+      { "key": "RUNNING", "count": 520 },
+      { "key": "HEALTHY", "count": 70 },
+      { "key": "HIBERNATED", "count": 10 },
       { "key": "DELETED", "count": 50 }
     ]
   }
   ```
 - `GET /resources/{id}`: Retrieves details for a specific resource by UUID.
-- `GET /resources/billing-summary`: Returns aggregated current-month expenses grouped by project and organization in EUR. Automatically triggers an on-demand scrape if the database cache is empty.
+- `GET /resources/billing-summary`: Returns cached current-month expenses grouped by project and organization in EUR, populated by the scheduled `BillingResourceScraper`.
 - `GET /resources/access-issues`: Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
 
 ---
@@ -621,7 +652,8 @@ cd backend
 ### Frontend (Angular 21 / Vitest)
 ```bash
 cd frontend
-npm test -- --watch=false    # Run unit tests via Vitest (93 tests)
+npm install --legacy-peer-deps
+npm test -- --watch=false    # Run unit tests via Vitest
 ng serve                     # Start development server on port 4200 (proxies backend to 8080)
 ```
 
@@ -631,14 +663,32 @@ ng serve                     # Start development server on port 4200 (proxies ba
 
 - **Automated Quality Gate (`ci.yml`)**: Every pull request and push to `main` runs full backend test suites (`./mvnw test`) and frontend production builds (`npm run build`).
 - **Dependabot Minor/Patch Upgrades (`dependabot.yml`)**:
-  - Scans Maven (`/backend`), npm (`/frontend`), Docker (`/docker`), and GitHub Actions (`/`) weekly on Mondays at 06:00 CET.
+  - Scans Maven (`/backend`), npm (`/frontend`), Docker (`/docker`), and GitHub Actions (`/`) weekly on Mondays at 06:00 (`Europe/Vienna`).
   - Automatically suppresses breaking major upgrades (`ignore: semver-major`).
   - Groups non-breaking minor and patch updates into a single pull request per ecosystem.
 - **Auto-Merge (`dependabot-auto-merge.yml`)**: Automatically approves and squash-merges minor/patch Dependabot PRs as soon as the CI quality gate passes.
 - **Container Publishing (`publish-containers.yml`)**:
-  - Builds and publishes multi-architecture images to GitHub Container Registry (`ghcr.io`).
-  - Tags release git tags (`vX.Y.Z`) with full SemVer patch (`1.0.0`), floating minor (`1.0`), floating major (`1`), `latest`, and `edge`.
+  - Builds and publishes `linux/amd64` container images (Backend via Quarkus Jib, Frontend via Docker Buildx) to GitHub Container Registry (`ghcr.io`) on pushes to `main`/`master`, `feat/**` (`edge` + `sha-<7>`), release tags `v*`, and `workflow_dispatch` (native `linux/arm64` multi-arch publishing is tracked in the Roadmap).
+  - Tags release git tags (`vX.Y.Z`) with full SemVer patch (`X.Y.Z`), floating minor (`X.Y`), floating major (`X`), `latest`, and `edge`.
   - Injects standard OCI metadata labels (`version`, `revision`, `source`, `description`).
+
+---
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, coding/complexity standards, and pull request guidelines.
+
+---
+
+## Security
+
+Please report security vulnerabilities privately as outlined in [SECURITY.md](SECURITY.md) rather than opening a public GitHub issue.
+
+---
+
+## License
+
+This project is licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for the full license text.
 
 ---
 

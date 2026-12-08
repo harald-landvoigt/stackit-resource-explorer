@@ -34,7 +34,7 @@ java -jar target/*-runner.jar
 ### Native Executable
 ```bash
 ./mvnw package -Dnative -Dquarkus.native.container-build=true
-./target/resourceexplorer-1.0.0-SNAPSHOT-runner
+./target/resourceexplorer-1.0.0-runner
 ```
 
 ---
@@ -140,9 +140,9 @@ Each scraper implements independent schedules (configurable via `application.pro
 - Maps virtual networks with IPv4/IPv6 CIDR prefixes, default gateway IPs, and network tags.
 
 #### IAM & Authentication Scraper Details
-- Scrapes project role bindings (`/v2/projects/{projectId}/members`) and project-defined service accounts (`/v2/projects/{projectId}/service-accounts`).
+- Scrapes project role bindings (`/v2/project/{projectId}/members`) and project-defined service accounts (`/v2/projects/{projectId}/service-accounts`).
 - Scrapes persistent Object Storage S3 access keys and credentials groups across all configured regions (`eu01`, `eu02`) via `ObjectStorageApi.listCredentialsGroups` and `listAccessKeys`.
-- **SDK 0.4.0 & Expiration Handling**: Powered by `cloud.stackit.sdk:objectstorage:0.4.0`, which safely deserializes nullable expiration timestamps. Non-expiring keys ("Never expires") are recorded with `data.put("expires", "Never")` and state `ACTIVE`.
+- **Object Storage SDK & Expiration Handling**: Powered by `cloud.stackit.sdk:objectstorage` (v0.4.0+, currently `0.6.0` in `pom.xml`), which safely deserializes nullable expiration timestamps. Non-expiring keys ("Never expires") are recorded with `data.put("expires", "Never")` and state `ACTIVE`.
 - **Audit Exclusion**: Filters out transient audit credentials groups (`resource-explorer-audit`) so ephemeral JIT keys from `S3JitKeyManager` are never cataloged.
 - **Granular Permissions**: Auditing S3 access keys requires only read permissions (`object-storage.credentials-group.list` and `object-storage.access-key.list`, satisfied by `objectstorage.auditor` or `objectstorage.viewer`), unlike the full write permissions required for JIT bucket security auditing.
 - Inspects active static API tokens (`/tokens`) and cryptographic public keys (`/keys`) for each service account via OkHttp REST calls.
@@ -159,7 +159,7 @@ Each scraper implements independent schedules (configurable via `application.pro
 #### Billing / Cost Scraper Details
 - Aggregates current calendar month usage in UTC.
 - Converts amounts from cents to EUR (`charge / 100.0`).
-- Features an on-demand fallback: when `/resources/billing-summary` is called, if the database has no billing records, an immediate scrape is triggered.
+- Runs on its scheduled interval guarded by `AtomicBoolean` and `Scheduled.ConcurrentExecution.SKIP`; `GET /resources/billing-summary` executes a pure read-only database query (never triggering scrapes during HTTP requests) to prevent DoS amplification.
 - Summary ordering places the Organization total in the first row, followed by child projects sorted descending by cost.
 
 #### DNS Zones & Record Sets Scraper Details
@@ -185,11 +185,12 @@ Each scraper implements independent schedules (configurable via `application.pro
 - Cognitive Complexity (< 15) maintained across pagination, detail merging, and engine dispatch routines.
 
 #### SKE (Kubernetes) Scraper Details
-- Queries STACKIT Kubernetes Engine v2 clusters (`/v2/projects/{projectId}/regions/{region}/clusters`) across **all** accessible projects (`StackitProjectDiscoveryService.discoverProjects()`) and **all** configured regions (`stackit.regions`, e.g., `eu01`, `eu02`, or additional regions).
+- Queries STACKIT Kubernetes Engine v2 clusters (`/v2/projects/{projectId}/regions/{region}/clusters`) across **all** accessible projects (`StackitProjectDiscoveryService.discoverProjects()`) and **all** configured regions (`stackit.regions`, e.g., `eu01`, `eu02`, or additional regions). Also provides an optional `SkeApiClient.getCluster(projectId, region, clusterName)` single-cluster detail lookup.
 - Uses region-prefixed `resourceId` (`<region>/<clusterName>`) and deterministic UUIDs (`<projectId>/<region>/<clusterName>`) so identically named clusters across regions never collide.
-- Captures Kubernetes control-plane versions, node pool topologies and autoscaling rollups (`nodepoolCount`, `minNodesTotal`, `maxNodesTotal`), maintenance windows & auto-updates, hibernation states & schedules, egress/pod CIDRs, and extensions (`acl`, `observability`, `dns`).
+- Normalizes `status.aggregated` by stripping any `STATE_` prefix (`HEALTHY`, `HIBERNATED`, `UNHEALTHY`, `RECONCILING`, `CREATING`, `DELETING`, `HIBERNATING`, `WAKINGUP`, or fallback `UNKNOWN`).
+- Captures Kubernetes control-plane versions, node pool topologies and autoscaling rollups (`nodepoolCount`, `minNodesTotal`, `maxNodesTotal`), maintenance windows & auto-updates, hibernation states & schedules, egress/pod CIDRs, and extensions (`acl`, `observability`/`argus`, `dns`).
 - Cross-references cluster `network.id` against active `network-vpc` entities in PostgreSQL to resolve `matchedVpcName`.
-- Evaluates API server and cluster security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
+- Populates searchable FTS tags (`platform=kubernetes`, `k8s-version`, `nodepools`, `nodes-range`, `hibernated`, `acl-enabled`, `access-scope`, `auto-update-k8s`, `auto-update-os`, `observability`, plus cluster labels) and evaluates API server and cluster security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
 - Strictly read-only: never calls `/credentials`, `/kubeconfig`, or `/rotate-credentials`.
 - Isolates per-project and per-region failures: disabled services (HTTP 404) are logged at `INFO` and allow clean `softDeleteMissing`, while HTTP 401/403, 5xx/IOException, or truncated paging sets `context.succeeded = false` and skips `softDeleteMissing` so live clusters are never wrongly marked deleted.
 
@@ -202,7 +203,7 @@ Every list call is fully paged so no resource is missed. This matters for correc
 | Application Load Balancer API | Cursor paging: `pageSize=1000` (API maximum), follows `nextPageId` until absent. A repeated `nextPageId` aborts the loop. |
 | DNS API (zones, record sets) | Page-number paging (`page`, `pageSize=100`) until `totalPages` is reached. |
 | Managed Database APIs | Page-number paging (`page`, `size=100`) until `pagination.totalPages`; when that metadata is missing, continues while `count` / `pagination.totalRows` exceeds the items collected. Stops when a page yields no new instance IDs (API ignoring `page`) and after a hard cap of 10,000 pages. |
-| SKE (Kubernetes) v2 API | Initial request uses no query params (unpaged by default); automatically follows cursor/token (`nextPageId` / `nextPageToken` / `nextCursor` / `cursor`), offset/limit, or page-number (`totalPages` / count fallback) pagination when returned, deduplicates cluster keys, stops on ignored pages, and throws `TruncatedListingException` on repeated cursors or the 10,000-page safety cap so `softDeleteMissing` is skipped. |
+| SKE (Kubernetes) v2 API | Initial request uses no query params (unpaged by default); automatically follows cursor/token (`nextPageId` / `nextPageToken` / `nextCursor` / `cursor`), offset/limit, or page-number (`totalPages` / count fallback) pagination when returned while preserving the server's default page size (only appending `pageSize`/`size` when echoed via `pageSize`, `itemsPerPage`, or `size`), deduplicates cluster keys, stops on ignored pages, and throws `TruncatedListingException` on repeated cursors or the 10,000-page safety cap so `softDeleteMissing` is skipped. |
 | IaaS (servers, volumes, networks, public IPs) | Not paged by the API: a single call returns the complete list. |
 | Object Storage (buckets, credentials groups, access keys) | Not paged by the API: a single call returns the complete list. |
 | Authorization / Service Account / Cost APIs | Consumed as single, unpaged responses. |
@@ -226,8 +227,9 @@ All scraper jobs and backend domain services adhere to uniform coding, quality, 
 
 | Property | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `stackit.sdk.service-account-key-path` | `STACKIT_SERVICE_ACCOUNT_KEY_PATH` | `/app/keys/scraper.json` | Path to service account JSON key file |
+| `stackit.sdk.service-account-key-path` | `STACKIT_SERVICE_ACCOUNT_KEY_PATH` | `/app/keys/scraper.json` | Path to service account JSON key file (`%dev` and `%test` profiles default to `../../.keys/scraper.json`, one directory above the repository root) |
 | `stackit.regions` | `STACKIT_REGIONS` | `eu01,eu02` | Comma-separated list of STACKIT regions to scrape for regional services |
+| `stackit.discovery.cache-ttl` | `STACKIT_DISCOVERY_CACHE_TTL` | `10m` | TTL for cached Resource Manager project discovery snapshots |
 | `stackit.storage.s3.endpoint-template` | `STACKIT_S3_ENDPOINT_TEMPLATE` | `https://object.storage.%s.onstackit.cloud` | S3 data-plane endpoint template (`%s` replaced by region) |
 | `stackit.compute.schedule` | `STACKIT_COMPUTE_SCHEDULE` | `1h` | Interval or cron for Compute VM Scraper |
 | `stackit.compute.delay` | `STACKIT_COMPUTE_DELAY` | `0s` | Startup delay before initial compute scrape |
@@ -252,6 +254,10 @@ All scraper jobs and backend domain services adhere to uniform coding, quality, 
 | `stackit.ske.schedule` | `STACKIT_SKE_SCHEDULE` | `1h` | Interval or cron for SKE (Kubernetes) Scraper (`1h`, cron, or `off`) |
 | `stackit.ske.delay` | `STACKIT_SKE_DELAY` | `5m` | Startup delay before initial SKE scrape |
 | `stackit.ske.api-url` | `STACKIT_SKE_API_URL` | `https://ske.api.stackit.cloud` | Base URL for STACKIT Kubernetes Engine (SKE) v2 API |
+| `stackit.billing.api-url` | `STACKIT_BILLING_API_URL` | `https://cost.api.stackit.cloud` | Base URL for STACKIT Cost API v3 |
+| `stackit.authorization.api-url` | `STACKIT_AUTHORIZATION_API_URL` | `https://authorization.api.stackit.cloud` | Base URL for STACKIT IAM Authorization API |
+| `stackit.service-account.api-url` | `STACKIT_SERVICE_ACCOUNT_API_URL` | `https://service-account.api.stackit.cloud` | Base URL for STACKIT Service Account API |
+| `stackit.dns.api-url` | `STACKIT_DNS_API_URL` | `https://dns.api.stackit.cloud` | Base URL for STACKIT DNS API |
 | `stackit.database.postgres-url` | `STACKIT_DATABASE_POSTGRES_URL` | `https://postgres-flex-service.api.stackit.cloud` | Base URL for PostgreSQL Flex API |
 | `stackit.database.mongodb-url` | `STACKIT_DATABASE_MONGODB_URL` | `https://mongodb-flex-service.api.stackit.cloud` | Base URL for MongoDB Flex API |
 | `stackit.database.opensearch-url` | `STACKIT_DATABASE_OPENSEARCH_URL` | `https://opensearch.api.stackit.cloud` | Base URL for OpenSearch API |
@@ -290,12 +296,12 @@ Schedules accept standard Quarkus interval strings (`1h`, `30m`), standard cron 
 ### `GET /resources?q={query}`
 Searches discovered resources using Full-Text Search.
 - **Bounded Search Protection**: Queries are validated with `@Size(max = 256)`. Long queries are tokenized and bounded to a maximum of 10 prefix tokens to protect database evaluation against ReDoS or complex AST expansion.
-- **Project Name Full-Text Resolution**: When users search by a human-readable project name (e.g., `sandbox-1`), the search engine matches against cached projects from `StackitProjectDiscoveryService`, resolves corresponding project UUIDs, and returns all resources belonging to the project alongside direct text matches.
+- **Project Name Full-Text Resolution**: When users search by a human-readable project name (e.g., `prod-platform`), the search engine matches against cached projects from `StackitProjectDiscoveryService`, resolves corresponding project UUIDs, and returns all resources belonging to the project alongside direct text matches.
 - **Capped Result Set**: Capped at 100 resources (`LIMIT 100`) for low-latency response times and consistent browser rendering.
 - **Soft-Deletion Visibility**: Returns active and soft-deleted resources (marked with `deletedAt`), allowing full lifecycle visibility without requiring specialized filter syntax.
 - **Unified Aggregations**: Returns exact total count and multi-dimensional aggregations (including soft-deleted items) computed in a single query via `GROUPING SETS`:
-  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *Invoices*, *Networks*, *IAM Policies*).
-  - `projectAggregations`: Counts by STACKIT project (*resource-explorer*, *sandbox-1*, *sandbox-2*, *Global / No Project*) with project IDs resolved to human-readable names via `StackitProjectDiscoveryService`.
+  - `typeAggregations`: Categorized counts (*VMs*, *Public IPs*, *Buckets*, *VM Disks*, *Databases*, *DNS Zones*, *DNS Record Sets*, *Kubernetes Clusters*, *VPCs*, *Load Balancers*, *Invoices*, *IAM Policies*).
+  - `projectAggregations`: Counts by STACKIT project (*prod-platform*, *staging-apps*, *Global / No Project*) with project IDs resolved to human-readable names via `StackitProjectDiscoveryService`.
   - `regionAggregations`: Counts by normalized cloud region (`eu01`, `eu02`, `global`).
   - `statusAggregations`: Counts by resource lifecycle state (*ACTIVE*, *RUNNING*, *AVAILABLE*, *HEALTHY*, *HIBERNATED*, *UNHEALTHY*, *DELETED*).
 
@@ -306,10 +312,18 @@ Searches discovered resources using Full-Text Search.
 Retrieves a specific resource entity by its database UUID.
 
 ### `GET /resources/billing-summary`
-Returns current-month expenditure aggregated per project and organization in EUR.
+Returns cached current-month expenditure aggregated per project and organization in EUR, populated by the scheduled `BillingResourceScraper`.
 
 ### `GET /resources/access-issues`
 Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
+
+---
+
+## Contributing, Security & License
+
+- **Contributing**: See [CONTRIBUTING.md](../CONTRIBUTING.md) for local setup, coding/complexity standards, and PR guidelines.
+- **Security**: Report vulnerabilities privately per [SECURITY.md](../SECURITY.md).
+- **License**: Licensed under the **Apache License, Version 2.0** ([LICENSE](../LICENSE)).
 
 ---
 

@@ -1,8 +1,0 @@
-{
-  "track_id": "ske_resource_scraper_20260929",
-  "type": "feature",
-  "status": "completed",
-  "created_at": "2026-12-06T18:24:00Z",
-  "updated_at": "2026-12-06T19:00:00Z",
-  "description": "Scrape STACKIT Kubernetes Engine (SKE) clusters, node pools, Kubernetes versions, maintenance/hibernation schedules, extensions/ACL security posture, and health states with full pagination across all accessible projects and configured regions"
-}
