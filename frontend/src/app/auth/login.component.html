@@ -1,0 +1,28 @@
+<div class="login-wrapper">
+  <mat-card class="login-card border-orange">
+    <mat-card-header class="login-header">
+      <mat-icon class="login-brand-icon text-orange">shield_lock</mat-icon>
+      <div>
+        <mat-card-title class="text-orange font-bold">Sign in Required</mat-card-title>
+        <mat-card-subtitle>STACKIT Resource Explorer</mat-card-subtitle>
+      </div>
+    </mat-card-header>
+
+    <mat-card-content class="login-content">
+      <div *ngIf="sessionExpired" class="session-expired-notice" role="status">
+        <mat-icon class="notice-icon">schedule</mat-icon>
+        <span>Your session has expired. Please sign in again to continue.</span>
+      </div>
+      <p class="login-description">
+        Authenticate via <strong>{{ providerName }}</strong> to inspect cloud resources, billing summaries, and access status across your STACKIT projects.
+      </p>
+    </mat-card-content>
+
+    <mat-card-actions class="login-actions">
+      <button mat-flat-button color="primary" type="button" class="login-btn border-orange" (click)="onSignIn()">
+        <mat-icon>login</mat-icon>
+        <span>Sign in with {{ providerName }}</span>
+      </button>
+    </mat-card-actions>
+  </mat-card>
+</div>

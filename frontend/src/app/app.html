@@ -3,6 +3,16 @@
   <mat-toolbar color="primary" class="header border-orange">
     <span class="header-title text-orange font-bold">StackIT Resource Explorer</span>
     <span class="spacer"></span>
+    <div *ngIf="authService.isAuthEnabled() && authService.isAuthenticated()" class="auth-toolbar-group">
+      <span class="auth-user-pill" [title]="authService.currentUser()?.email || authService.currentUser()?.subject || ''">
+        <mat-icon class="auth-user-icon">person</mat-icon>
+        <span>{{ authService.currentUser()?.displayName || authService.currentUser()?.email || authService.currentUser()?.subject }}</span>
+      </span>
+      <button mat-stroked-button type="button" class="auth-logout-btn border-orange" (click)="onLogout()" aria-label="Sign out">
+        <mat-icon>logout</mat-icon>
+        <span>Sign Out</span>
+      </button>
+    </div>
     <a href="https://www.landvoigt-it.com" target="_blank" rel="noopener noreferrer" class="header-by-link">by landvoigt-it.com</a>
     <mat-icon class="text-orange">cloud_queue</mat-icon>
   </mat-toolbar>
@@ -19,7 +29,12 @@
   </div>
 
   <div class="content-container">
-    <mat-tab-group class="custom-tab-group" [selectedIndex]="selectedIndex()" (selectedIndexChange)="onTabChange($event)">
+    <app-login *ngIf="authService.requiresLogin()"
+               [providerName]="authService.providerName()"
+               [sessionExpired]="authService.sessionExpired()"
+               (loginClick)="onLogin()">
+    </app-login>
+    <mat-tab-group *ngIf="!authService.requiresLogin()" class="custom-tab-group" [selectedIndex]="selectedIndex()" (selectedIndexChange)="onTabChange($event)">
       <mat-tab label="Resource Explorer">
         <ng-template mat-tab-label>
           <div class="tab-label-content">

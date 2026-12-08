@@ -10,10 +10,10 @@ A comprehensive resource discovery, cataloging, querying, and visual exploration
 
 The application consists of a high-performance **Quarkus (Java 21)** backend, an **Angular (Angular Material M3)** frontend with a modern black-and-orange theme, and a **PostgreSQL** relational database.
 
-[Backend Docs](backend/README.md) · [Frontend Docs](frontend/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+[Backend Docs](backend/README.md) · [Frontend Docs](frontend/README.md) · [Authentication Guide](docs/authentication.md) · [Architecture Decisions](docs/adr/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 > [!WARNING]
-> **Early Project Status**: This project is in active, early-stage development. APIs, data schemas, and UI components may evolve rapidly. The web dashboard and REST API currently operate without built-in user authentication—deploy only inside a trusted network or behind an authenticating reverse proxy (see [SECURITY.md](SECURITY.md)). Feedback, issues, and contributions are welcome!
+> **Early Project Status**: This project is in active, early-stage development. APIs, data schemas, and UI components may evolve rapidly. Built-in OIDC user authentication is **opt-in and disabled by default** (`STACKIT_AUTH_ENABLED=false`)—either enable OIDC authentication ([Authentication Guide](docs/authentication.md)) or deploy inside a trusted network / behind an authenticating reverse proxy (see [SECURITY.md](SECURITY.md)). Feedback, issues, and contributions are welcome!
 
 ---
 
@@ -159,7 +159,11 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - `V1.2.2__normalize_region_names.sql`: Normalizes canonical region naming (`eu01`, `eu02`, `global`).
   - Strict baseline control (`quarkus.flyway.baseline-on-migrate=false`) guarantees that initial migrations are never silently skipped on pre-existing non-empty databases.
   - Hibernate ORM runs in `validate` mode to safeguard against schema drift.
-  - **Read-Only API Architecture**: Mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled cloud scrapers.
+  - **Read-Only API Architecture**: Resource mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled cloud scrapers.
+- **Opt-In OIDC Authentication (`Quarkus BFF`)**:
+  - Single-IdP OpenID Connect authentication (`ApplicationType.HYBRID` with PKCE `S256`) supporting **Keycloak**, **Microsoft Entra ID**, **Amazon Cognito User Pools** (including AWS IAM Identity Center via SAML federation), and **Generic OIDC 1.0** providers via `STACKIT_AUTH_*` environment variables.
+  - Browser sessions use AES-GCM encrypted `HttpOnly` split cookies; programmatic API clients can pass `Authorization: Bearer <jwt>` directly to `/resources/**`.
+  - See [Authentication Setup Guide](docs/authentication.md) and [ADR-0001](docs/adr/0001-oidc-bff-authentication.md).
 
 ---
 
@@ -172,8 +176,8 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: Support for STACKIT VM metadata service / instance profiles and SKE Workload Identity tokens, eliminating the need to generate, rotate, and mount static JSON key files.
 
 - **User Authentication & Role-Based Access Control (OIDC / SSO / RBAC)**:
-  - Currently, the web dashboard and REST APIs operate without authentication, intended for secure internal network deployments.
-  - *Planned*: OpenID Connect (OIDC) / OAuth2 authentication integrating with STACKIT SSO or enterprise identity providers (e.g. Keycloak, Azure AD/Entra ID), with granular RBAC to scope access (e.g. restricting billing summaries or project visibility by user team).
+  - **OIDC Authentication (Implemented, Opt-In)**: Single-IdP OpenID Connect authentication (`STACKIT_AUTH_ENABLED=true`) protects the Angular dashboard and `/resources/**` endpoints (see [Authentication Setup Guide](docs/authentication.md)).
+  - **Granular Role-Based Access Control (RBAC)** *(Planned)*: Role/group-based authorization to scope visibility (e.g. restricting billing summaries or specific STACKIT projects by user team).
 
 - **Expanded STACKIT Resource Coverage**:
   - **Messaging Services**: RabbitMQ service instances.
@@ -569,9 +573,37 @@ The backend can be configured via `application.properties` or overridden with en
 | `stackit.database.sqlserver-url` | `STACKIT_DATABASE_SQLSERVER_URL` | `https://mssql-flex-service.api.stackit.cloud` | Base URL for SQL Server Flex API |
 | `stackit.database.valkey-url` | `STACKIT_DATABASE_VALKEY_URL` | `https://valkey.api.stackit.cloud` | Base URL for Key-Value Store (Valkey) API |
 
+#### Opt-In OIDC Authentication Variables
+
+All `STACKIT_AUTH_*` settings are optional when `STACKIT_AUTH_ENABLED=false` (default). See [Authentication Setup Guide](docs/authentication.md) for the complete reference and provider examples (`keycloak`, `entra`, `cognito`, `generic`).
+
+| Property | Env Variable | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `stackit.auth.enabled` | `STACKIT_AUTH_ENABLED` | `false` | Enables OIDC authentication (`true` \| `false`) |
+| `stackit.auth.provider` | `STACKIT_AUTH_PROVIDER` | `generic` | Provider preset (`generic`, `keycloak`, `entra`, `cognito`) |
+| `stackit.auth.provider-name` | `STACKIT_AUTH_PROVIDER_NAME` | *(preset default)* | Display label shown on the login UI |
+| `stackit.auth.issuer-url` | `STACKIT_AUTH_ISSUER_URL` | — | OIDC issuer URL (required when enabled) |
+| `stackit.auth.client-id` | `STACKIT_AUTH_CLIENT_ID` | — | Registered OIDC Client ID (required when enabled) |
+| `stackit.auth.client-secret` | `STACKIT_AUTH_CLIENT_SECRET` | — | OIDC Client Secret (optional for public PKCE clients) |
+| `stackit.auth.scopes` | `STACKIT_AUTH_SCOPES` | `openid profile email` | Space-separated OIDC scopes |
+| `stackit.auth.pkce-required` | `STACKIT_AUTH_PKCE_REQUIRED` | `true` | Enforce PKCE (`S256`) on Authorization Code Flow |
+| `stackit.auth.verify-access-token` | `STACKIT_AUTH_VERIFY_ACCESS_TOKEN` | `false` (`entra`), `true` (others) | Verify JWT signature of access tokens in cookie sessions |
+| `stackit.auth.end-session-url` | `STACKIT_AUTH_END_SESSION_URL` | *(discovered)* | Explicit RP-initiated logout URL (e.g. Amazon Cognito) |
+| `stackit.auth.post-logout-uri-param` | `STACKIT_AUTH_POST_LOGOUT_URI_PARAM` | `logout_uri` (`cognito`), `post_logout_redirect_uri` (others) | Post-logout redirect query parameter name |
+| `stackit.auth.session-secret` | `STACKIT_AUTH_SESSION_SECRET` | *(ephemeral random + WARN)* | `>= 32`-char secret for AES-GCM cookie encryption |
+| `stackit.auth.cookie-secure` | `STACKIT_AUTH_COOKIE_SECURE` | `false` | Force `Secure` cookie flag (set `true` behind HTTPS) |
+| `stackit.auth.public-url` | `STACKIT_AUTH_PUBLIC_URL` | *(derived)* | Optional explicit public base URL |
+
 ---
 
 ## REST API Endpoints
+
+### Authentication Endpoints (`/auth/*`)
+When `STACKIT_AUTH_ENABLED=true`, all `/resources/**` endpoints require an authenticated BFF session cookie or a valid `Authorization: Bearer <jwt>` header (returning JSON `401 Unauthorized` otherwise).
+
+- `GET /auth/me` — Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user }` so the SPA can inspect auth status and user identity cleanly.
+- `GET /auth/login?returnTo=/` — Protected route that triggers the OIDC Authorization Code + PKCE (`S256`) flow when unauthenticated and redirects (`303`) to a validated relative `returnTo` path afterward.
+- `POST /auth/logout` — Terminates the local Quarkus OIDC cookie session (`OidcSession.logout()`) and returns `{ "logoutUrl": "..." }` pointing to the IdP end-session endpoint (or `/` when disabled/unavailable).
 
 - `GET /resources?q={query}`: Retrieves resources and exact aggregations matching the search query. Capped at a maximum of 100 resource items for performance, returning a complete aggregation envelope:
   ```json

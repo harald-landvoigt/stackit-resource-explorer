@@ -1,0 +1,47 @@
+{
+  "realm": "stackit-explorer",
+  "enabled": true,
+  "displayName": "STACKIT Resource Explorer (Local Dev)",
+  "clients": [
+    {
+      "clientId": "resource-explorer",
+      "name": "STACKIT Resource Explorer",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-local-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8081/auth/callback",
+        "http://localhost:4200/auth/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:8081",
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8081/*##http://localhost:4200/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "explorer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Cloud",
+      "lastName": "Explorer",
+      "email": "explorer@example.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "explorer",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

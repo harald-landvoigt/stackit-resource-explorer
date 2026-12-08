@@ -11,6 +11,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ResourceService } from './services/resource.service';
+import { AuthService } from './services/auth.service';
+import { LoginComponent } from './auth/login.component';
 import { StackitResource, BillingSummary, AggregationItem, StorageResourceData, VmDiskResourceData, S3AccessKeyResourceData, PublicIpHistoryRecord, ComputeResourceData, AccessIssuesSummary, AccessIssueRecord, ProjectAccessMatrixRow, AccessStatus, PublicIpResourceData, DnsZoneResourceData, DnsRecordSet, DnsRecordSetResourceData, DatabaseResourceData, SkeClusterResourceData, SkeNodepool, SkeHibernationSchedule } from './models/resource.model';
 
 @Component({
@@ -26,7 +28,8 @@ import { StackitResource, BillingSummary, AggregationItem, StorageResourceData, 
     MatCardModule,
     MatChipsModule,
     MatIconModule,
-    MatTabsModule
+    MatTabsModule,
+    LoginComponent
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -34,6 +37,7 @@ import { StackitResource, BillingSummary, AggregationItem, StorageResourceData, 
 })
 export class App implements OnInit, OnDestroy {
   private readonly resourceService = inject(ResourceService);
+  readonly authService = inject(AuthService);
 
   private readonly objectKeysCache = new WeakMap<object, string[]>();
   private readonly ipHistoryCache = new WeakMap<object, PublicIpHistoryRecord[]>();
@@ -222,9 +226,31 @@ export class App implements OnInit, OnDestroy {
       window.addEventListener('popstate', this.popstateListener);
     }
     const initialQuery = this.activeSearchQuery() || undefined;
+    this.authService.loadAuthStatus().subscribe({
+      next: (status) => {
+        if (!status.authEnabled || status.authenticated) {
+          this.loadInitialData(initialQuery);
+        }
+      },
+      error: (err) => {
+        console.error('Failed to check authentication status', err);
+        this.errorMessage.set(this.extractErrorMessage(err));
+      },
+    });
+  }
+
+  private loadInitialData(initialQuery?: string): void {
     this.loadResources(initialQuery);
     this.loadBillingSummary();
     this.loadAccessIssues();
+  }
+
+  onLogin(): void {
+    this.authService.login();
+  }
+
+  onLogout(): void {
+    this.authService.logout();
   }
 
   ngOnDestroy(): void {
@@ -425,8 +451,10 @@ export class App implements OnInit, OnDestroy {
       error: (err) => {
         console.error('Failed to load resources', err);
         this.projectAggregations.set([]);
-        this.lastErrorSource = 'resources';
-        this.errorMessage.set(this.extractErrorMessage(err));
+        if (!this.authService.requiresLogin()) {
+          this.lastErrorSource = 'resources';
+          this.errorMessage.set(this.extractErrorMessage(err));
+        }
       }
     });
   }
@@ -454,8 +482,10 @@ export class App implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Failed to load billing summary', err);
-        this.lastErrorSource = 'billing';
-        this.errorMessage.set(this.extractErrorMessage(err));
+        if (!this.authService.requiresLogin()) {
+          this.lastErrorSource = 'billing';
+          this.errorMessage.set(this.extractErrorMessage(err));
+        }
       }
     });
   }
@@ -471,8 +501,10 @@ export class App implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Failed to load access issues', err);
-        this.lastErrorSource = 'access';
-        this.errorMessage.set(this.extractErrorMessage(err));
+        if (!this.authService.requiresLogin()) {
+          this.lastErrorSource = 'access';
+          this.errorMessage.set(this.extractErrorMessage(err));
+        }
       }
     });
   }

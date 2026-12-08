@@ -12,6 +12,8 @@ It provides real-time exploration, multi-attribute filtering, type aggregations,
 - Persistent top toolbar displaying the platform branding **StackIT Resource Explorer**.
 - **Branded Favicon**: Modern SVG and high-resolution multi-size ICO favicon custom-designed with the STACKIT black-and-orange motif.
 - **Attribution Link**: `by landvoigt-it.com` hyperlink directly before the cloud icon, opening Landvoigt IT in a new window.
+- **Authenticated User Pill & Sign Out**: When `authService.isAuthEnabled() && authService.isAuthenticated()`, displays the signed-in user identity (name/email) and a **Sign Out** button that calls `POST /auth/logout`.
+- **OIDC Login Gate (`LoginComponent`)**: When OIDC is enabled and unauthenticated (`authService.requiresLogin()`), renders a centered sign-in card redirecting to `/auth/login?returnTo=...` (plus a session-expired notice after `401` / `499` responses).
 - **Dismissible Error Banner**: Sits directly beneath the header; dynamically renders backend error messages or connectivity failures (HTTP status 0) and can be dismissed manually or clears upon successful requests.
 
 ### 2. Segmented Navigation Bar (Tabs)
@@ -134,6 +136,9 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
   - `ChangeDetectionStrategy.OnPush`: Enforced on the root `AppComponent` to eliminate unnecessary re-renders.
   - Modern `@for (...; track ...)` Control Flow: Replaced all legacy `*ngFor` directives across resource lists, metadata grids, table rows, and badges with modern built-in `@for` loops and unique entity tracking keys (`res.id`, `issue.id`).
   - `WeakMap` & `Map` Helper Memoization: View helper functions memoize expensive lookups (`objectKeysCache` and `ipHistoryCache` via `WeakMap`, and `formattedPolicyCache` via `Map`) to avoid redundant object allocations and JSON formatting during change detection sweeps.
+- **Authentication Layer**:
+  - `AuthService` (`src/app/services/auth.service.ts`) manages reactive Angular Signals (`authStatus`, `authChecked`, `sessionExpired`, `isAuthEnabled`, `isAuthenticated`, `requiresLogin`, `currentUser`, `providerName`) backed by `GET /auth/me`, `GET /auth/login?returnTo=...`, and `POST /auth/logout`.
+  - `authInterceptor` (`src/app/interceptors/auth.interceptor.ts`) attaches `X-Requested-With: XMLHttpRequest` to API requests and notifies `AuthService.handleUnauthorized()` on HTTP `401` or `499` (Quarkus expired cookie status), transitioning cleanly back to `LoginComponent` (`src/app/auth/login.component.ts`).
 - **Service Layer**: `ResourceService` encapsulates HTTP communication:
   - `GET /resources?q=...`: Retrieves `ResourceSearchResult` containing capped resources, `totalCount`, and all 4 aggregation arrays.
   - `GET /resources/billing-summary`: Retrieves aggregated calendar-month costs.
@@ -158,7 +163,7 @@ npm install --legacy-peer-deps
 npm start
 # or: ng serve
 ```
-Runs at `http://localhost:4200/`. API calls to `/resources` are proxied to `http://localhost:8080` via `proxy.conf.json`.
+Runs at `http://localhost:4200/`. API calls to `/resources` and `/auth` are proxied to `http://localhost:8080` via `proxy.conf.json`.
 
 ### Run Unit Tests (Vitest)
 Unit tests are powered by **Vitest** and Angular Testing Utilities covering the root `App` component and `ResourceService`:
@@ -178,7 +183,7 @@ Compiles and optimizes the output to `dist/frontend/browser/`.
 
 The frontend is packaged as a multi-stage Docker build:
 1. **Build Stage**: Compiles the Angular production bundle using `node:22-alpine` with `npm ci --legacy-peer-deps`.
-2. **Runtime Stage**: Serves the static assets via `nginx:alpine` on container port `80` (configured with `default_server`, `server_name _;`, and strict security headers) and reverse-proxies `/resources` requests to the Quarkus backend on `backend:8080`.
+2. **Runtime Stage**: Serves the static assets via `nginx:alpine` on container port `80` (configured with `default_server`, `server_name _;`, and strict security headers) and reverse-proxies `/resources` and `/auth` requests to the Quarkus backend on `backend:8080` (with enlarged `16k`/`32k` proxy buffers and `X-Forwarded-Host` / `X-Forwarded-Proto` headers for OIDC split session cookies).
 Exposed on host port `${FRONTEND_PORT:-8081}:80`.
 
 ---

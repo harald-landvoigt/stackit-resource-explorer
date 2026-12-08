@@ -1,0 +1,33 @@
+# Optional local development overlay launching a pre-seeded Keycloak IdP on port 8180.
+# Usage from docker/:
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.keycloak.yml up --build
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    container_name: stackit-keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_HTTP_PORT=8180
+      - KC_HOSTNAME=http://localhost:8180
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak/realm-stackit-explorer.json:/opt/keycloak/data/import/realm-stackit-explorer.json:ro
+
+  backend:
+    environment:
+      - STACKIT_AUTH_ENABLED=true
+      - STACKIT_AUTH_PROVIDER=keycloak
+      - STACKIT_AUTH_ISSUER_URL=http://keycloak:8180/realms/stackit-explorer
+      - STACKIT_AUTH_CLIENT_ID=resource-explorer
+      - STACKIT_AUTH_CLIENT_SECRET=dev-local-secret
+      - STACKIT_AUTH_SESSION_SECRET=local-dev-session-secret-change-in-production-32chars
+      - STACKIT_AUTH_COOKIE_SECURE=false
+    depends_on:
+      database:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
