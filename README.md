@@ -176,7 +176,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: OpenID Connect (OIDC) / OAuth2 authentication integrating with STACKIT SSO or enterprise identity providers (e.g. Keycloak, Azure AD/Entra ID), with granular RBAC to scope access (e.g. restricting billing summaries or project visibility by user team).
 
 - **Expanded STACKIT Resource Coverage**:
-  - **Messaging Services**: RabbitMQ service instances (note: PostgreSQL Flex, SQL Server Flex, MongoDB Flex, MariaDB, OpenSearch, Key-Value Store / Valkey, and SKE Kubernetes clusters are already supported; legacy Redis has been deprecated on STACKIT).
+  - **Messaging Services**: RabbitMQ service instances.
   - **Secrets Manager**: Vault instances, active secrets status, and encryption key rotation states.
   - **Observability (Argus / LogMe)**: Centralized monitoring, alerting, and OpenSearch logging clusters.
 
