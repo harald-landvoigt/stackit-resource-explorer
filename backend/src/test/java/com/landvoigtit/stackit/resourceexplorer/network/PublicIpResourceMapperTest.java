@@ -26,7 +26,7 @@ public class PublicIpResourceMapperTest {
     public void testMapToDto_Attached() {
         final UUID ipId = UUID.randomUUID();
         final UUID nicId = UUID.randomUUID();
-        final PublicIp publicIp = new PublicIp(ipId, "193.148.160.10");
+        final PublicIp publicIp = new PublicIp(null, ipId, "193.148.160.10", null);
         publicIp.setNetworkInterface(nicId);
         publicIp.setLabels(Map.of("env", "prod", "managed-by", "terraform"));
 
@@ -46,7 +46,7 @@ public class PublicIpResourceMapperTest {
     @Test
     public void testMapToDto_Unattached() {
         final UUID ipId = UUID.randomUUID();
-        final PublicIp publicIp = new PublicIp(ipId, "193.148.160.25");
+        final PublicIp publicIp = new PublicIp(null, ipId, "193.148.160.25", null);
         publicIp.setNetworkInterface(null);
 
         final PublicIpResourceDto dto = PublicIpResourceMapper.mapToDto(publicIp);
