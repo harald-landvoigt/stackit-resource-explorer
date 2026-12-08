@@ -391,6 +391,10 @@
                                 <mat-icon class="chip-safe-icon">shield</mat-icon>
                                 ACL Restricted
                               </mat-chip>
+                              <mat-chip *ngIf="isSkeAclAllowAll(res)" class="public-badge" title="ACL allows all traffic (0.0.0.0/0 or ::/0)">
+                                <mat-icon class="chip-warning-icon">public</mat-icon>
+                                ACL Allow-All
+                              </mat-chip>
                               <mat-chip *ngIf="isSkePublicWithoutAcl(res)" class="public-badge" title="Public Kubernetes API server without ACL restrictions">
                                 <mat-icon class="chip-warning-icon">public</mat-icon>
                                 Public API (No ACL)

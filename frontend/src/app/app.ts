@@ -758,8 +758,18 @@ export class App implements OnInit, OnDestroy {
     return typeof scope === 'string' && scope.toUpperCase() === 'SNA';
   }
 
+  isSkeAclAllowAll(res: StackitResource): boolean {
+    if (!this.isSkeCluster(res) || this.isSkePrivateSna(res)) return false;
+    const data = this.getSkeClusterData(res);
+    if (Array.isArray(data?.securityFindings) && data.securityFindings.includes('ACL_ALLOW_ALL_CIDR')) {
+      return true;
+    }
+    return data?.aclEnabled === true && Array.isArray(data?.allowedCidrs) &&
+      data.allowedCidrs.some((cidr) => cidr === '0.0.0.0/0' || cidr === '::/0');
+  }
+
   isSkeAclRestricted(res: StackitResource): boolean {
-    if (this.isSkePrivateSna(res)) return false;
+    if (this.isSkePrivateSna(res) || this.isSkeAclAllowAll(res)) return false;
     const data = this.getSkeClusterData(res);
     return data?.aclEnabled === true && Array.isArray(data?.allowedCidrs) && data.allowedCidrs.length > 0;
   }

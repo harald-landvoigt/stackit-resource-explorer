@@ -207,6 +207,7 @@ public class SkeApiClientTest {
         assertEquals(2, clusters.size());
         assertEquals(2, requestedUrls.size());
         assertTrue(requestedUrls.get(1).contains("page=2"));
+        assertFalse(requestedUrls.get(1).contains("pageSize="));
     }
 
     @Test

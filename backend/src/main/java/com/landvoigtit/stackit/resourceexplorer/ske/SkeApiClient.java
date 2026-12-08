@@ -444,7 +444,7 @@ public class SkeApiClient {
             return null;
         }
         final String sizeParam = resolvePageSizeParamName(responseMap, paginationMap);
-        final int effectiveSize = resolvePageSizeValue(responseMap, paginationMap, pageItemCount);
+        final Integer effectiveSize = resolvePageSizeValue(responseMap, paginationMap);
         return new NextPageTarget(null, null, currentPage + 1, sizeParam, effectiveSize, null, null);
     }
 
@@ -457,17 +457,12 @@ public class SkeApiClient {
         if (hasPositiveInt(responseMap, paginationMap, "size")) {
             return "size";
         }
-        return "pageSize";
+        return null;
     }
 
-    private int resolvePageSizeValue(final Map<String, Object> responseMap,
-                                     final Map<String, Object> paginationMap,
-                                     final int pageItemCount) {
-        final Integer echoed = firstPositiveInt(responseMap, paginationMap, "pageSize", "itemsPerPage", "size");
-        if (echoed != null) {
-            return echoed;
-        }
-        return pageItemCount > 0 ? Math.max(pageItemCount, DEFAULT_PAGE_SIZE) : DEFAULT_PAGE_SIZE;
+    private Integer resolvePageSizeValue(final Map<String, Object> responseMap,
+                                         final Map<String, Object> paginationMap) {
+        return firstPositiveInt(responseMap, paginationMap, "pageSize", "itemsPerPage", "size");
     }
 
     private Integer extractTotalCount(final Map<String, Object> responseMap,

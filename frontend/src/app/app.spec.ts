@@ -2584,6 +2584,43 @@ describe('App', () => {
       expect(compiled.querySelector('.status-chip.hibernated-status')?.textContent).toContain('HIBERNATED');
       expect(compiled.querySelector('.ske-nodes-badge')?.textContent).toContain('1 Pool (1-2 Nodes)');
     });
+
+    it('should show ACL Allow-All warning badge instead of ACL Restricted when ACL contains 0.0.0.0/0', () => {
+      const openAclCluster: StackitResource = {
+        id: 'ske-uuid-3',
+        resourceId: 'eu01/open-acl-k8s',
+        name: 'open-acl-k8s',
+        type: 'ske',
+        status: 'HEALTHY',
+        region: 'eu01',
+        projectId: 'proj-1',
+        data: {
+          kubernetesVersion: '1.30.2',
+          aclEnabled: true,
+          allowedCidrs: ['0.0.0.0/0'],
+          controlPlaneAccessScope: 'PUBLIC',
+          securityFindings: ['ACL_ALLOW_ALL_CIDR']
+        }
+      };
+
+      mockResourceService.getResources.mockReturnValue(of({
+        resources: [openAclCluster],
+        totalCount: 1,
+        typeAggregations: [{ key: 'Kubernetes Clusters', count: 1 }],
+        regionAggregations: [{ key: 'eu01', count: 1 }],
+        statusAggregations: [{ key: 'HEALTHY', count: 1 }]
+      }));
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const app = fixture.componentInstance;
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(app.isSkeAclAllowAll(openAclCluster)).toBe(true);
+      expect(app.isSkeAclRestricted(openAclCluster)).toBe(false);
+      expect(compiled.querySelector('.private-badge')).toBeNull();
+      expect(compiled.querySelector('.public-badge')?.textContent).toContain('ACL Allow-All');
+    });
   });
 });
 
