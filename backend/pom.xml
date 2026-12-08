@@ -13,7 +13,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
-        <quarkus.platform.version>3.40.1.2</quarkus.platform.version>
+        <quarkus.platform.version>3.40.2</quarkus.platform.version>
         <skipITs>true</skipITs>
         <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <lombok.version>1.18.48</lombok.version>
@@ -80,7 +80,7 @@
         <dependency>
             <groupId>cloud.stackit.sdk</groupId>
             <artifactId>objectstorage</artifactId>
-            <version>0.5.0</version>
+            <version>0.6.0</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
@@ -98,7 +98,7 @@
         <dependency>
             <groupId>cloud.stackit.sdk</groupId>
             <artifactId>iaas</artifactId>
-            <version>1.6.0</version>
+            <version>1.7.0</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
@@ -111,12 +111,12 @@
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>s3</artifactId>
-            <version>2.59.10</version>
+            <version>2.59.16</version>
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>url-connection-client</artifactId>
-            <version>2.59.10</version>
+            <version>2.59.16</version>
         </dependency>
 
         <dependency>

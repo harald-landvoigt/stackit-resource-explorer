@@ -114,11 +114,11 @@ public class StackitSdkMockProducer {
         public cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse listPublicIPs(final UUID projectId, final String area, final String labelSelector) {
             final cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse resp = new cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse();
             if ("eu01".equalsIgnoreCase(area)) {
-                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(MOCK_PUBLIC_IP_ID, "193.148.160.10");
+                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(null, MOCK_PUBLIC_IP_ID, "193.148.160.10", null);
                 ip.setNetworkInterface(null); // Unattached by default
                 resp.setItems(List.of(ip));
             } else if ("eu02".equalsIgnoreCase(area)) {
-                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(MOCK_EU02_PUBLIC_IP_ID, "9.206.3.64");
+                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(null, MOCK_EU02_PUBLIC_IP_ID, "9.206.3.64", null);
                 ip.setNetworkInterface(null); // Unattached by default
                 resp.setItems(List.of(ip));
             } else {
@@ -191,7 +191,7 @@ public class StackitSdkMockProducer {
         @Override
         public PublicIpListResponse listPublicIPs(final UUID projectId, final String labelSelector) {
             final PublicIpListResponse resp = new PublicIpListResponse();
-            final PublicIp ip = new PublicIp(MOCK_PUBLIC_IP_ID, "193.148.160.10");
+            final PublicIp ip = new PublicIp(null, MOCK_PUBLIC_IP_ID, "193.148.160.10", null);
             ip.setNetworkInterface(null); // Unattached by default
             resp.setItems(List.of(ip));
             return resp;
