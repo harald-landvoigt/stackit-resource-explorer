@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
+import { signal, computed } from '@angular/core';
 import { ResourceService } from './services/resource.service';
+import { AuthService } from './services/auth.service';
+import { AuthStatus } from './models/auth.model';
 import { of, throwError } from 'rxjs';
 import { provideHttpClient, HttpErrorResponse } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -10,6 +13,9 @@ import { vi } from 'vitest';
 
 describe('App', () => {
   let mockResourceService: any;
+  let mockAuthStatusSignal: ReturnType<typeof signal<AuthStatus | null>>;
+  let mockSessionExpiredSignal: ReturnType<typeof signal<boolean>>;
+  let mockAuthService: any;
   const mockResources: StackitResource[] = [
     {
       id: '11111111-1111-1111-1111-111111111111',
@@ -84,10 +90,34 @@ describe('App', () => {
       window.history.replaceState(null, '', '/');
     }
 
+    mockAuthStatusSignal = signal<AuthStatus | null>({
+      authEnabled: false,
+      authenticated: false,
+      providerName: null,
+      user: null,
+    });
+    mockSessionExpiredSignal = signal<boolean>(false);
+    mockAuthService = {
+      authStatus: mockAuthStatusSignal,
+      sessionExpired: mockSessionExpiredSignal,
+      isAuthEnabled: computed(() => mockAuthStatusSignal()?.authEnabled === true),
+      isAuthenticated: computed(() => mockAuthStatusSignal()?.authenticated === true),
+      requiresLogin: computed(() => {
+        const status = mockAuthStatusSignal();
+        return !!status && status.authEnabled && !status.authenticated;
+      }),
+      currentUser: computed(() => mockAuthStatusSignal()?.user ?? null),
+      providerName: computed(() => mockAuthStatusSignal()?.providerName || 'Single Sign-On'),
+      loadAuthStatus: vi.fn().mockImplementation(() => of(mockAuthStatusSignal())),
+      login: vi.fn(),
+      logout: vi.fn(),
+    };
+
     await TestBed.configureTestingModule({
       imports: [App, NoopAnimationsModule],
       providers: [
         { provide: ResourceService, useValue: mockResourceService },
+        { provide: AuthService, useValue: mockAuthService },
         provideHttpClient(),
         provideHttpClientTesting()
       ]
@@ -2620,6 +2650,53 @@ describe('App', () => {
       expect(app.isSkeAclRestricted(openAclCluster)).toBe(false);
       expect(compiled.querySelector('.private-badge')).toBeNull();
       expect(compiled.querySelector('.public-badge')?.textContent).toContain('ACL Allow-All');
+    });
+  });
+
+  describe('OIDC Authentication Gate & Toolbar', () => {
+    it('should render login gate and skip resource loading when auth is enabled and user is unauthenticated', () => {
+      mockAuthStatusSignal.set({
+        authEnabled: true,
+        authenticated: false,
+        providerName: 'Microsoft Entra ID',
+        user: null,
+      });
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(mockResourceService.getResources).not.toHaveBeenCalled();
+      expect(mockResourceService.getBillingSummary).not.toHaveBeenCalled();
+      expect(mockResourceService.getAccessIssues).not.toHaveBeenCalled();
+      expect(compiled.querySelector('app-login')).not.toBeNull();
+      expect(compiled.querySelector('mat-tab-group')).toBeNull();
+      expect(compiled.querySelector('.login-btn')?.textContent).toContain('Sign in with Microsoft Entra ID');
+
+      (compiled.querySelector('.login-btn') as HTMLButtonElement).click();
+      expect(mockAuthService.login).toHaveBeenCalledTimes(1);
+    });
+
+    it('should render toolbar user pill and sign out button when authenticated', () => {
+      mockAuthStatusSignal.set({
+        authEnabled: true,
+        authenticated: true,
+        providerName: 'Keycloak',
+        user: { subject: 'sub-1', displayName: 'Alice Cloud', email: 'alice@example.com' },
+      });
+
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const compiled = fixture.nativeElement as HTMLElement;
+
+      expect(mockResourceService.getResources).toHaveBeenCalledTimes(1);
+      expect(compiled.querySelector('app-login')).toBeNull();
+      expect(compiled.querySelector('.auth-user-pill')?.textContent).toContain('Alice Cloud');
+
+      const logoutBtn = compiled.querySelector('.auth-logout-btn') as HTMLButtonElement;
+      expect(logoutBtn).not.toBeNull();
+      logoutBtn.click();
+      expect(mockAuthService.logout).toHaveBeenCalledTimes(1);
     });
   });
 });

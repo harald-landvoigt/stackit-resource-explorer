@@ -14,6 +14,8 @@ conductor/
 .keys/
 scraper.json
 *.key.json
+.env
+**/.env
 
 # IDE and OS files
 .idea/

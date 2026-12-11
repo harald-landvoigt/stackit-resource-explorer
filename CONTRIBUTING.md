@@ -33,7 +33,7 @@ cd frontend
 npm install --legacy-peer-deps
 npm test -- --watch=false   # Run Vitest unit tests
 npm run build               # Verify production build and style/bundle budgets
-npm start                   # Start dev server on http://localhost:4200 (proxies /resources to :8080)
+npm start                   # Start dev server on http://localhost:4200 (proxies /resources and /auth to :8080)
 ```
 
 *(Note: `--legacy-peer-deps` is used to satisfy transient wasm peer requirements during npm installation).*
@@ -61,7 +61,7 @@ docker compose up -d --build
 - **Exhaustive Pagination & Safe Soft-Deletion**: Always follow API pagination to completion with loop and safety-limit guards. Only invoke `StackitResourceRepository.softDeleteMissing(...)` when a project scrape completes cleanly without permission errors, transient `5xx`/`IOException` failures, or truncated paging.
 - **Scheduling & Concurrency**: Annotate scheduled scrapers with `concurrentExecution = Scheduled.ConcurrentExecution.SKIP`, guard execution with an `AtomicBoolean`, and assign staggered startup delays (`stackit.*.delay`).
 - **Database Schema Integrity**: Add schema changes as versioned Flyway migrations under `backend/src/main/resources/db/migration/`. Hibernate ORM runs in `validate` mode with `quarkus.flyway.baseline-on-migrate=false`.
-- **Read-Only API Boundary**: Do not expose mutation endpoints or invoke credential-minting endpoints (such as SKE `/credentials` or `/kubeconfig`).
+- **Read-Only Resource API Boundary**: Do not expose resource mutation endpoints or invoke credential-minting endpoints (such as SKE `/credentials` or `/kubeconfig`).
 
 ### Frontend Standards
 - Use standalone Angular components, Signals (`signal`, `computed`), and `ChangeDetectionStrategy.OnPush`.
