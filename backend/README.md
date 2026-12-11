@@ -268,7 +268,7 @@ All scraper jobs and backend domain services adhere to uniform coding, quality, 
 Schedules accept standard Quarkus interval strings (`1h`, `30m`), standard cron expressions, or `off` to disable.
 
 ### OIDC Authentication Configuration (Opt-In)
-By default `quarkus.oidc.tenant-enabled=false` and `stackit.auth.enabled=false` (`STACKIT_AUTH_ENABLED=false`). When enabled, `OidcProviderTenantResolver` dynamically configures an `ApplicationType.HYBRID` OIDC tenant with PKCE (`S256`), AES-GCM encrypted `HttpOnly` split cookies (`SameSite=Lax`), and proxy header forwarding (`X-Forwarded-Host` / `X-Forwarded-Proto`).
+By default `quarkus.oidc.tenant-enabled=false` and `stackit.auth.enabled=false` (`STACKIT_AUTH_ENABLED=false`). When enabled, `OidcProviderTenantResolver` dynamically configures an `ApplicationType.HYBRID` OIDC tenant with PKCE (`S256`), AES-GCM encrypted `HttpOnly` split cookies (`SameSite=Lax`), and proxy header forwarding (`X-Forwarded-Host` / `X-Forwarded-Proto`). At startup, `OidcStartupReachabilityCheck` probes `/.well-known/openid-configuration` (logging `INFO` on success or a non-fatal `WARN` on mismatch/failure), while `OidcCommunicationLogger` logs sanitized IdP HTTP requests/responses and OIDC lifecycle events without exposing secrets, authorization codes, or raw JWTs.
 
 Key environment variables:
 - `STACKIT_AUTH_ENABLED` (`false`): Master toggle for OIDC authentication
@@ -276,8 +276,9 @@ Key environment variables:
 - `STACKIT_AUTH_ISSUER_URL`, `STACKIT_AUTH_CLIENT_ID`, `STACKIT_AUTH_CLIENT_SECRET`: IdP coordinates
 - `STACKIT_AUTH_SESSION_SECRET`: `>= 32`-character cookie encryption secret (ephemeral random fallback logs `WARN`)
 - `STACKIT_AUTH_COOKIE_SECURE` (`false`): Set `true` behind HTTPS termination
+- `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` (`1800`): Frontend inactivity auto-logout timeout in seconds (`0` disables)
 
-See [Authentication Setup Guide](../docs/authentication.md) and [ADR-0001](../docs/adr/0001-oidc-bff-authentication.md) for all 14 `STACKIT_AUTH_*` variables and provider setup examples.
+See [Authentication Setup Guide](../docs/authentication.md) and [ADR-0001](../docs/adr/0001-oidc-bff-authentication.md) for all 15 `STACKIT_AUTH_*` variables and provider setup examples.
 
 ---
 
@@ -332,7 +333,7 @@ Returns consolidated access issues summary, Project × Resource Type status matr
 ### Authentication Endpoints (`/auth/*`)
 When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources` and `/resources/**` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`).
 
-- **`GET /auth/me`**: Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user }`.
+- **`GET /auth/me`**: Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user, idleTimeoutSeconds }`.
 - **`GET /auth/login?returnTo=/`**: Requires authentication via `AuthHttpSecurityPolicy` (initiating the IdP OIDC redirect when anonymous) and redirects (`303`) to a validated relative `returnTo` path.
 - **`POST /auth/logout`**: Clears the local `OidcSession` and returns `{ "logoutUrl": "..." }` for RP-initiated or Cognito Hosted UI logout.
 

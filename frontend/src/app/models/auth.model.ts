@@ -9,6 +9,7 @@ export interface AuthStatus {
   authenticated: boolean;
   providerName: string | null;
   user: AuthUser | null;
+  idleTimeoutSeconds?: number | null;
 }
 
 export interface LogoutResponse {

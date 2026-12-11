@@ -18,6 +18,8 @@ describe('AuthService', () => {
   });
 
   afterEach(() => {
+    service.stopIdleTimer();
+    vi.useRealTimers();
     httpMock.verify();
   });
 
@@ -86,5 +88,72 @@ describe('AuthService', () => {
     expect(service.sessionExpired()).toBe(true);
     expect(service.isAuthenticated()).toBe(false);
     expect(service.requiresLogin()).toBe(true);
+  });
+
+  it('should automatically log out after configured inactivity timeout', () => {
+    vi.useFakeTimers();
+    const redirectSpy = vi.spyOn(service, 'redirectBrowser').mockImplementation(() => {});
+
+    service.loadAuthStatus().subscribe();
+    httpMock.expectOne('/auth/me').flush({
+      authEnabled: true,
+      authenticated: true,
+      providerName: 'Keycloak',
+      user: { subject: 'u-1', displayName: 'User One', email: 'u@example.com' },
+      idleTimeoutSeconds: 60,
+    });
+
+    vi.advanceTimersByTime(59_000);
+    httpMock.expectNone('/auth/logout');
+
+    vi.advanceTimersByTime(1_000);
+    const logoutReq = httpMock.expectOne('/auth/logout');
+    expect(logoutReq.request.method).toBe('POST');
+    logoutReq.flush({ logoutUrl: 'https://sso.example.com/logout' });
+
+    expect(service.sessionExpired()).toBe(true);
+    expect(service.isAuthenticated()).toBe(false);
+    expect(redirectSpy).toHaveBeenCalledWith('https://sso.example.com/logout');
+  });
+
+  it('should reset inactivity timer on user activity', () => {
+    vi.useFakeTimers();
+    const redirectSpy = vi.spyOn(service, 'redirectBrowser').mockImplementation(() => {});
+
+    service.loadAuthStatus().subscribe();
+    httpMock.expectOne('/auth/me').flush({
+      authEnabled: true,
+      authenticated: true,
+      providerName: 'Keycloak',
+      user: { subject: 'u-1', displayName: 'User One', email: 'u@example.com' },
+      idleTimeoutSeconds: 60,
+    });
+
+    vi.advanceTimersByTime(45_000);
+    window.dispatchEvent(new Event('keydown'));
+
+    vi.advanceTimersByTime(45_000);
+    httpMock.expectNone('/auth/logout');
+
+    vi.advanceTimersByTime(15_000);
+    const logoutReq = httpMock.expectOne('/auth/logout');
+    logoutReq.flush({ logoutUrl: '/' });
+    expect(redirectSpy).toHaveBeenCalledWith('/');
+  });
+
+  it('should not start inactivity timer when idleTimeoutSeconds is null or disabled', () => {
+    vi.useFakeTimers();
+
+    service.loadAuthStatus().subscribe();
+    httpMock.expectOne('/auth/me').flush({
+      authEnabled: true,
+      authenticated: true,
+      providerName: 'Keycloak',
+      user: { subject: 'u-1', displayName: 'User One', email: 'u@example.com' },
+      idleTimeoutSeconds: null,
+    });
+
+    vi.advanceTimersByTime(3_600_000);
+    httpMock.expectNone('/auth/logout');
   });
 });

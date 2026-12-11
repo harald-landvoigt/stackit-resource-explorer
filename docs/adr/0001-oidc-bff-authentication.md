@@ -50,6 +50,7 @@ Each deployment configures **one active OIDC provider** using flat `STACKIT_AUTH
 | `stackit.auth.session-secret` | `STACKIT_AUTH_SESSION_SECRET` | *(ephemeral + WARN)* | >= 32-character secret for AES-GCM session cookie encryption |
 | `stackit.auth.cookie-secure` | `STACKIT_AUTH_COOKIE_SECURE` | `false` | Force `Secure` cookie flag (set `true` behind HTTPS) |
 | `stackit.auth.public-url` | `STACKIT_AUTH_PUBLIC_URL` | *(from proxy headers)* | Optional external base URL for callback and logout redirects |
+| `stackit.auth.idle-timeout-seconds` | `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` | `1800` | Frontend inactivity auto-logout timeout in seconds (`0` disables) |
 
 #### Provider Presets
 
@@ -62,8 +63,8 @@ Each deployment configures **one active OIDC provider** using flat `STACKIT_AUTH
 
 ### 3. BFF HTTP Endpoint Contract
 
-- **`GET /auth/me`**: Public endpoint (always returns HTTP `200`, never triggers redirects). Returns `{ authEnabled, authenticated, providerName, user: { subject, displayName, email } }`.
-- **`GET /auth/login?returnTo=...`**: Top-level browser route initiating the OIDC `302` redirect. A dedicated `ReturnToValidator` enforces that `returnTo` is a safe same-origin relative path (starts with a single `/`, not `//`, no `\`, no URI scheme, no CR/LF control characters, bounded length) and stores it in a short-lived `HttpOnly` cookie (`sre_return_to`) across the IdP redirect so deep-link query parameters survive unchanged.
+- **`GET /auth/me`**: Public endpoint (always returns HTTP `200`, never triggers redirects). Returns `{ authEnabled, authenticated, providerName, user: { subject, displayName, email }, idleTimeoutSeconds }`.
+- **`GET /auth/login?returnTo=...`**: Top-level browser route initiating the OIDC `302` redirect. Quarkus OIDC preserves the original `/auth/login?returnTo=...` request across the IdP redirect via `restorePathAfterRedirect(true)`, and upon completion `ReturnToValidator` enforces that `returnTo` is a safe same-origin relative path (starts with a single `/`, not `//`, no `\`, no URI scheme, no CR/LF control characters, bounded length) before redirecting (`303`) so deep-link query parameters survive unchanged.
 - **`GET /auth/callback`**: Quarkus OIDC authorization code callback endpoint.
 - **`POST /auth/logout`**: Invalidates the server/cookie `OidcSession`, clears session cookies, and returns HTTP `200 { "logoutUrl": "..." }` so the frontend performs a top-level browser redirect cleanly.
 - **`/resources/**`**: When `STACKIT_AUTH_ENABLED=true` and unauthenticated, always returns **JSON `401 Unauthorized`** (`java-script-auto-redirect=false`, never `302`), preventing XHR/Fetch CORS redirect failures.
@@ -72,7 +73,7 @@ Each deployment configures **one active OIDC provider** using flat `STACKIT_AUTH
 
 - **Nginx ([docker/nginx.conf](../../docker/nginx.conf))**: Add `location /auth` proxying to `http://backend:8080` with `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` headers, plus `proxy_buffer_size 16k;` and `proxy_buffers 4 32k;` on `/auth` and `/resources` to accommodate large IdP session cookies without `502 Bad Gateway` errors. Enable Quarkus forwarded-header support (`quarkus.http.proxy.proxy-address-forwarding=true`, `enable-forwarded-host=true`).
 - **Angular Frontend**:
-  - `AuthService` (Signals-based) checks `GET /auth/me` before `App` issues `/resources`, `/resources/billing-summary`, or `/resources/access-issues` requests.
+  - `AuthService` (Signals-based) checks `GET /auth/me` before `App` issues `/resources`, `/resources/billing-summary`, or `/resources/access-issues` requests, and runs a configurable client-side inactivity auto-logout timer driven by `idleTimeoutSeconds` (`STACKIT_AUTH_IDLE_TIMEOUT_SECONDS`).
   - A standalone `LoginComponent` (with its own isolated SCSS file) renders the Sign In screen when `authEnabled && !authenticated`, keeping `app.scss` within the `32kB` component style budget.
   - A functional `authInterceptor` attaches `X-Requested-With: XMLHttpRequest` and handles `401`/`499` responses by resetting session state and displaying the login prompt with a session-expired notice while preserving the current deep-link URL.
 

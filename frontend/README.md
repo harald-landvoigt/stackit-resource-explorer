@@ -137,7 +137,7 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
   - Modern `@for (...; track ...)` Control Flow: Replaced all legacy `*ngFor` directives across resource lists, metadata grids, table rows, and badges with modern built-in `@for` loops and unique entity tracking keys (`res.id`, `issue.id`).
   - `WeakMap` & `Map` Helper Memoization: View helper functions memoize expensive lookups (`objectKeysCache` and `ipHistoryCache` via `WeakMap`, and `formattedPolicyCache` via `Map`) to avoid redundant object allocations and JSON formatting during change detection sweeps.
 - **Authentication Layer**:
-  - `AuthService` (`src/app/services/auth.service.ts`) manages reactive Angular Signals (`authStatus`, `authChecked`, `sessionExpired`, `isAuthEnabled`, `isAuthenticated`, `requiresLogin`, `currentUser`, `providerName`) backed by `GET /auth/me`, `GET /auth/login?returnTo=...`, and `POST /auth/logout`.
+  - `AuthService` (`src/app/services/auth.service.ts`) manages reactive Angular Signals (`authStatus`, `authChecked`, `sessionExpired`, `isAuthEnabled`, `isAuthenticated`, `requiresLogin`, `currentUser`, `providerName`) backed by `GET /auth/me`, `GET /auth/login?returnTo=...`, and `POST /auth/logout`. It also enforces client-side inactivity auto-logout using `idleTimeoutSeconds` from `/auth/me` (default `1800`s, reset on user interaction, checked on tab visibility change, disabled when `0` / `null`).
   - `authInterceptor` (`src/app/interceptors/auth.interceptor.ts`) attaches `X-Requested-With: XMLHttpRequest` to API requests and notifies `AuthService.handleUnauthorized()` on HTTP `401` or `499` (Quarkus expired cookie status), transitioning cleanly back to `LoginComponent` (`src/app/auth/login.component.ts`).
 - **Service Layer**: `ResourceService` encapsulates HTTP communication:
   - `GET /resources?q=...`: Retrieves `ResourceSearchResult` containing capped resources, `totalCount`, and all 4 aggregation arrays.
@@ -166,7 +166,7 @@ npm start
 Runs at `http://localhost:4200/`. API calls to `/resources` and `/auth` are proxied to `http://localhost:8080` via `proxy.conf.json`.
 
 ### Run Unit Tests (Vitest)
-Unit tests are powered by **Vitest** and Angular Testing Utilities covering the root `App` component and `ResourceService`:
+Unit tests are powered by **Vitest** and Angular Testing Utilities covering the root `App` component, `ResourceService`, `AuthService`, `LoginComponent`, and `authInterceptor`:
 ```bash
 npm test -- --watch=false
 ```

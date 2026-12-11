@@ -78,13 +78,16 @@ public class AuthController {
     @Path("/me")
     public AuthStatusDto me() {
         if (authConfig == null || !authConfig.isEnabled()) {
-            return new AuthStatusDto(false, false, null, null);
+            return new AuthStatusDto(false, false, null, null, null);
         }
         final String providerName = authConfig.getEffectiveProviderName();
+        final Integer idleTimeoutSeconds = authConfig.getIdleTimeoutSeconds() > 0
+                ? authConfig.getIdleTimeoutSeconds()
+                : null;
         if (isAnonymous()) {
-            return new AuthStatusDto(true, false, providerName, null);
+            return new AuthStatusDto(true, false, providerName, null, idleTimeoutSeconds);
         }
-        return new AuthStatusDto(true, true, providerName, extractUserProfile());
+        return new AuthStatusDto(true, true, providerName, extractUserProfile(), idleTimeoutSeconds);
     }
 
     /**
@@ -116,8 +119,13 @@ public class AuthController {
         }
         final String rawIdToken = resolveRawIdToken();
         final String endSessionEndpoint = resolveEndSessionEndpoint();
+        final String principal = !isAnonymous() && securityIdentity.getPrincipal() != null
+                ? securityIdentity.getPrincipal().getName()
+                : "anonymous";
         performLocalLogout();
         final String logoutUrl = buildLogoutUrl(endSessionEndpoint, rawIdToken, uriInfo, headers);
+        log.info("OIDC logout initiated: principal={} idpEndSession={}",
+                principal, OidcCommunicationLogger.stripQueryAndFragment(endSessionEndpoint));
         return new LogoutResponseDto(logoutUrl);
     }
 
@@ -163,7 +171,15 @@ public class AuthController {
             return configured;
         }
         final OidcConfigurationMetadata metadata = resolveMetadata();
-        return metadata != null ? metadata.getEndSessionUri() : null;
+        if (metadata == null) {
+            return null;
+        }
+        try {
+            return metadata.getEndSessionUri();
+        } catch (final RuntimeException e) {
+            log.debug("OIDC discovery metadata unavailable during logout resolution: {}", e.getMessage());
+            return null;
+        }
     }
 
     private OidcConfigurationMetadata resolveMetadata() {

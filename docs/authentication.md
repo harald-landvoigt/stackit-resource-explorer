@@ -26,6 +26,7 @@ STACKIT Resource Explorer supports optional **OpenID Connect (OIDC)** authentica
 | `STACKIT_AUTH_SESSION_SECRET` | *(ephemeral random + `WARN`)* | `>= 32`-character secret used for AES-GCM session cookie encryption |
 | `STACKIT_AUTH_COOKIE_SECURE` | `false` | Force `Secure` cookie flag (set `true` behind HTTPS) |
 | `STACKIT_AUTH_PUBLIC_URL` | *(derived from proxy headers)* | Optional explicit public base URL (e.g. `https://explorer.example.com`) |
+| `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` | `1800` | Frontend inactivity auto-logout timeout in seconds (`0` disables) |
 
 ### Callback & Post-Logout URLs
 
@@ -149,10 +150,20 @@ curl -H "Authorization: Bearer $ACCESS_TOKEN" https://<your-host>/resources
 
 ---
 
+## Diagnostics & Observability
+
+When `STACKIT_AUTH_ENABLED=true`, the backend emits structured, secret-safe OIDC diagnostics to help troubleshoot IdP connectivity:
+
+- **Startup Discovery Reachability Check** (`OidcStartupReachabilityCheck`): On startup, performs a non-fatal 5-second probe of `<STACKIT_AUTH_ISSUER_URL>/.well-known/openid-configuration`, verifying HTTP `200`, required endpoints (`authorization_endpoint`, `token_endpoint`, `jwks_uri`), and issuer alignment. Logs `INFO` on success and `WARN` on network failure, incomplete metadata, or issuer mismatch without failing application startup.
+- **Sanitized IdP Communication & Lifecycle Logging** (`OidcCommunicationLogger`): Logs back-channel OIDC requests/responses (`method`, URL with query/fragment stripped, `grantType`, HTTP status, duration) and Quarkus OIDC `SecurityEvent` lifecycle events (`OIDC_LOGIN`, `OIDC_SESSION_REFRESHED`, `OIDC_LOGOUT`, `OIDC_SERVER_NOT_AVAILABLE`, etc.) without exposing client secrets, authorization codes, or raw JWTs.
+
+---
+
 ## Production Deployment Checklist
 
 - **HTTPS & Secure Cookies**: Terminate TLS at your Ingress or reverse proxy and set `STACKIT_AUTH_COOKIE_SECURE=true`.
 - **Persistent Session Secret**: Always configure `STACKIT_AUTH_SESSION_SECRET` (`>= 32` random characters). Without it, Quarkus generates an ephemeral key on startup, invalidating user sessions on container restarts or across multiple backend replicas.
+- **Idle Session Timeout**: Adjust `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` (default `1800` seconds / 30 minutes; set `0` to disable client-side inactivity auto-logout) to align with your organization's session policy.
 - **Proxy Headers**: Ensure your external proxy preserves `Host`, `X-Forwarded-Proto`, and `X-Forwarded-Host` (or set `STACKIT_AUTH_PUBLIC_URL=https://<your-host>`).
 - **Large Token Headers**: [docker/nginx.conf](../docker/nginx.conf) configures `proxy_buffer_size 16k` and `proxy_buffers 4 32k` for `/auth` and `/resources`; match these buffer sizes on any upstream ingress controller.
 - **Security Posture**: Review [SECURITY.md](../SECURITY.md) for overall hardening guidance.

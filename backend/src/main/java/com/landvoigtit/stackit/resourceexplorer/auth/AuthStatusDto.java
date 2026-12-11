@@ -7,6 +7,7 @@ public record AuthStatusDto(
         boolean authEnabled,
         boolean authenticated,
         String providerName,
-        AuthUserDto user
+        AuthUserDto user,
+        Integer idleTimeoutSeconds
 ) {
 }

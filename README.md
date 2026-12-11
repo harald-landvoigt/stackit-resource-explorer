@@ -593,6 +593,7 @@ All `STACKIT_AUTH_*` settings are optional when `STACKIT_AUTH_ENABLED=false` (de
 | `stackit.auth.session-secret` | `STACKIT_AUTH_SESSION_SECRET` | *(ephemeral random + WARN)* | `>= 32`-char secret for AES-GCM cookie encryption |
 | `stackit.auth.cookie-secure` | `STACKIT_AUTH_COOKIE_SECURE` | `false` | Force `Secure` cookie flag (set `true` behind HTTPS) |
 | `stackit.auth.public-url` | `STACKIT_AUTH_PUBLIC_URL` | *(derived)* | Optional explicit public base URL |
+| `stackit.auth.idle-timeout-seconds` | `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` | `1800` | Frontend inactivity auto-logout timeout in seconds (`0` disables) |
 
 ---
 
@@ -601,7 +602,7 @@ All `STACKIT_AUTH_*` settings are optional when `STACKIT_AUTH_ENABLED=false` (de
 ### Authentication Endpoints (`/auth/*`)
 When `STACKIT_AUTH_ENABLED=true`, all `/resources/**` endpoints require an authenticated BFF session cookie or a valid `Authorization: Bearer <jwt>` header (returning JSON `401 Unauthorized` otherwise).
 
-- `GET /auth/me` — Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user }` so the SPA can inspect auth status and user identity cleanly.
+- `GET /auth/me` — Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user, idleTimeoutSeconds }` so the SPA can inspect auth status, user identity, and inactivity timeout cleanly.
 - `GET /auth/login?returnTo=/` — Protected route that triggers the OIDC Authorization Code + PKCE (`S256`) flow when unauthenticated and redirects (`303`) to a validated relative `returnTo` path afterward.
 - `POST /auth/logout` — Terminates the local Quarkus OIDC cookie session (`OidcSession.logout()`) and returns `{ "logoutUrl": "..." }` pointing to the IdP end-session endpoint (or `/` when disabled/unavailable).
 

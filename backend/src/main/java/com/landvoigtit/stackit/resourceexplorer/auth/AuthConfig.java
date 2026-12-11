@@ -24,6 +24,7 @@ import java.util.Set;
 public class AuthConfig {
 
     public static final int MIN_SESSION_SECRET_LENGTH = 32;
+    public static final int DEFAULT_IDLE_TIMEOUT_SECONDS = 1800;
 
     private final boolean enabled;
     private final String provider;
@@ -39,6 +40,7 @@ public class AuthConfig {
     private final Optional<String> sessionSecret;
     private final boolean cookieSecure;
     private final Optional<String> publicUrl;
+    private final int idleTimeoutSeconds;
 
     private volatile String generatedSessionSecret;
 
@@ -57,7 +59,8 @@ public class AuthConfig {
             @ConfigProperty(name = "stackit.auth.post-logout-uri-param") final Optional<String> postLogoutUriParam,
             @ConfigProperty(name = "stackit.auth.session-secret") final Optional<String> sessionSecret,
             @ConfigProperty(name = "stackit.auth.cookie-secure", defaultValue = "false") final boolean cookieSecure,
-            @ConfigProperty(name = "stackit.auth.public-url") final Optional<String> publicUrl) {
+            @ConfigProperty(name = "stackit.auth.public-url") final Optional<String> publicUrl,
+            @ConfigProperty(name = "stackit.auth.idle-timeout-seconds", defaultValue = "1800") final int idleTimeoutSeconds) {
         this.enabled = enabled;
         this.provider = provider;
         this.providerName = providerName != null ? providerName : Optional.empty();
@@ -72,6 +75,27 @@ public class AuthConfig {
         this.sessionSecret = sessionSecret != null ? sessionSecret : Optional.empty();
         this.cookieSecure = cookieSecure;
         this.publicUrl = publicUrl != null ? publicUrl : Optional.empty();
+        this.idleTimeoutSeconds = Math.max(0, idleTimeoutSeconds);
+    }
+
+    AuthConfig(
+            final boolean enabled,
+            final String provider,
+            final Optional<String> providerName,
+            final Optional<String> issuerUrl,
+            final Optional<String> clientId,
+            final Optional<String> clientSecret,
+            final String scopes,
+            final boolean pkceRequired,
+            final Optional<String> verifyAccessToken,
+            final Optional<String> endSessionUrl,
+            final Optional<String> postLogoutUriParam,
+            final Optional<String> sessionSecret,
+            final boolean cookieSecure,
+            final Optional<String> publicUrl) {
+        this(enabled, provider, providerName, issuerUrl, clientId, clientSecret, scopes, pkceRequired,
+                verifyAccessToken, endSessionUrl, postLogoutUriParam, sessionSecret, cookieSecure, publicUrl,
+                DEFAULT_IDLE_TIMEOUT_SECONDS);
     }
 
     public void onStartup(@Observes final StartupEvent event) {
@@ -161,6 +185,10 @@ public class AuthConfig {
 
     public Optional<String> getPublicUrl() {
         return nonBlank(publicUrl).map(u -> u.replaceAll("/+$", ""));
+    }
+
+    public int getIdleTimeoutSeconds() {
+        return idleTimeoutSeconds;
     }
 
     /**
