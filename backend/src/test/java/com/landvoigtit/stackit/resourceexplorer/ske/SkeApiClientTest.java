@@ -1,6 +1,6 @@
 package com.landvoigtit.stackit.resourceexplorer.ske;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.landvoigtit.stackit.resourceexplorer.config.ResilientKeyFlowAuthenticator;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;

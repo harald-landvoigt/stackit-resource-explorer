@@ -6,8 +6,8 @@ import cloud.stackit.sdk.iaas.v1api.api.IaasApi;
 import cloud.stackit.sdk.alb.v2api.api.AlbApi;
 import cloud.stackit.sdk.objectstorage.v2api.api.ObjectStorageApi;
 import cloud.stackit.sdk.resourcemanager.v0api.api.ResourceManagerApi;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -115,18 +115,18 @@ public class StackitSdkConfig {
                 final JsonNode node = objectMapper.readTree(content);
                 String email = null;
                 if (node.has("credentials") && node.get("credentials").has("iss")) {
-                    email = node.get("credentials").get("iss").asText();
+                    email = node.get("credentials").get("iss").asString("");
                 } else if (node.has("email")) {
-                    email = node.get("email").asText();
+                    email = node.get("email").asString("");
                 }
                 String sub = null;
                 if (node.has("credentials") && node.get("credentials").has("sub")) {
-                    sub = node.get("credentials").get("sub").asText();
+                    sub = node.get("credentials").get("sub").asString("");
                 } else if (node.has("id")) {
-                    sub = node.get("id").asText();
+                    sub = node.get("id").asString("");
                 }
-                String projectId = node.has("projectId") ? node.get("projectId").asText() : null;
-                String keyAlgorithm = node.has("keyAlgorithm") ? node.get("keyAlgorithm").asText() : null;
+                String projectId = node.has("projectId") ? node.get("projectId").asString("") : null;
+                String keyAlgorithm = node.has("keyAlgorithm") ? node.get("keyAlgorithm").asString("") : null;
                 cachedKeyfile = new ParsedKeyfile(email, sub, projectId, keyAlgorithm);
             } catch (final Exception e) {
                 log.warn("Could not parse service account keyfile: {}", e.getMessage());
@@ -177,9 +177,9 @@ public class StackitSdkConfig {
             final String content = Files.readString(path);
             final JsonNode node = objectMapper.readTree(content);
             final String iss = (node.has("credentials") && node.get("credentials").has("iss"))
-                    ? node.get("credentials").get("iss").asText()
-                    : node.path("email").asText("<unknown>");
-            final String projId = node.path("projectId").asText("<none>");
+                    ? node.get("credentials").get("iss").asString("<unknown>")
+                    : node.path("email").asString("<unknown>");
+            final String projId = node.path("projectId").asString("<none>");
             log.info("STACKIT service account key file verified successfully at '{}' (size: {} bytes, subject: {}, projectId: {}).",
                     pathStr, fileSize, iss, projId);
         } catch (final Exception e) {
@@ -396,7 +396,7 @@ public class StackitSdkConfig {
         if (claims != null && claims.has("organizations") && claims.get("organizations").isArray()) {
             final JsonNode orgs = claims.get("organizations");
             if (!orgs.isEmpty()) {
-                return orgs.get(0).asText();
+                return orgs.get(0).asString("");
             }
         }
         return null;
@@ -405,7 +405,7 @@ public class StackitSdkConfig {
     public String getDiscoveredProjectId() {
         final JsonNode claims = getAccessTokenClaims();
         if (claims != null && claims.has("stackit/project/project.id")) {
-            final String pid = claims.get("stackit/project/project.id").asText();
+            final String pid = claims.get("stackit/project/project.id").asString("");
             if (pid != null && !pid.isBlank()) {
                 return pid;
             }
@@ -421,16 +421,16 @@ public class StackitSdkConfig {
 
     public String getServiceAccountEmail() {
         final JsonNode claims = getAccessTokenClaims();
-        if (claims != null && claims.has("email") && !claims.get("email").asText().isBlank()) {
-            return claims.get("email").asText();
+        if (claims != null && claims.has("email") && !claims.get("email").asString("").isBlank()) {
+            return claims.get("email").asString("");
         }
         return getOrLoadKeyfile().email();
     }
 
     public String getServiceAccountId() {
         final JsonNode claims = getAccessTokenClaims();
-        if (claims != null && claims.has("sub") && !claims.get("sub").asText().isBlank()) {
-            return claims.get("sub").asText();
+        if (claims != null && claims.has("sub") && !claims.get("sub").asString("").isBlank()) {
+            return claims.get("sub").asString("");
         }
         return getOrLoadKeyfile().sub();
     }

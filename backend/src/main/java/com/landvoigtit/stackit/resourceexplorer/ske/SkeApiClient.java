@@ -1,7 +1,7 @@
 package com.landvoigtit.stackit.resourceexplorer.ske;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.landvoigtit.stackit.resourceexplorer.config.ResilientKeyFlowAuthenticator;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import lombok.extern.slf4j.Slf4j;

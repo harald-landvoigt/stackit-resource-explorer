@@ -1,8 +1,7 @@
 package com.landvoigtit.stackit.resourceexplorer.billing;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.landvoigtit.stackit.resourceexplorer.StackitProjectDiscoveryService;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
@@ -42,8 +41,7 @@ public class BillingResourceScraper {
     @Inject
     com.landvoigtit.stackit.resourceexplorer.access.AccessIssueRegistry accessIssueRegistry;
 
-    private static final ObjectMapper objectMapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule());
+    private static final ObjectMapper objectMapper = new ObjectMapper();
 
     private final AtomicBoolean isScraping = new AtomicBoolean(false);
 
