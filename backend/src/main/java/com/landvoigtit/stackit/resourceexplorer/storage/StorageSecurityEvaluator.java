@@ -1,7 +1,7 @@
 package com.landvoigtit.stackit.resourceexplorer.storage;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -98,7 +98,7 @@ public class StorageSecurityEvaluator {
                 final JsonNode statements = rootNode.get("Statement");
                 if (statements != null && statements.isArray()) {
                     for (final JsonNode statement : statements) {
-                        final String effect = statement.path("Effect").asText();
+                        final String effect = statement.path("Effect").asString("");
 
                         // Check TLS enforcement: Deny statement where aws:SecureTransport is false
                         if ("Deny".equalsIgnoreCase(effect) && hasInsecureTransportCondition(statement)) {
@@ -180,18 +180,18 @@ public class StorageSecurityEvaluator {
         if (principalNode == null) {
             return false;
         }
-        if (principalNode.isTextual() && "*".equals(principalNode.asText())) {
+        if (principalNode.isString() && "*".equals(principalNode.asString())) {
             return true;
         }
         if (principalNode.isObject()) {
             final JsonNode awsNode = principalNode.get("AWS");
             if (awsNode != null) {
-                if (awsNode.isTextual() && "*".equals(awsNode.asText())) {
+                if (awsNode.isString() && "*".equals(awsNode.asString())) {
                     return true;
                 }
                 if (awsNode.isArray()) {
                     for (final JsonNode elem : awsNode) {
-                        if ("*".equals(elem.asText())) {
+                        if ("*".equals(elem.asString(""))) {
                             return true;
                         }
                     }
@@ -206,12 +206,12 @@ public class StorageSecurityEvaluator {
             return Collections.emptyList();
         }
         final List<String> actions = new ArrayList<>();
-        if (actionNode.isTextual()) {
-            actions.add(actionNode.asText());
+        if (actionNode.isString()) {
+            actions.add(actionNode.asString());
         } else if (actionNode.isArray()) {
             for (final JsonNode elem : actionNode) {
-                if (elem.isTextual()) {
-                    actions.add(elem.asText());
+                if (elem.isString()) {
+                    actions.add(elem.asString());
                 }
             }
         }
@@ -227,7 +227,7 @@ public class StorageSecurityEvaluator {
         if (boolCondition != null && boolCondition.isObject()) {
             final JsonNode secureTransport = boolCondition.get("aws:SecureTransport");
             if (secureTransport != null) {
-                return "false".equalsIgnoreCase(secureTransport.asText());
+                return "false".equalsIgnoreCase(secureTransport.asString(""));
             }
         }
         return false;

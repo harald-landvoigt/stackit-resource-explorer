@@ -1,7 +1,6 @@
 package com.landvoigtit.stackit.resourceexplorer.billing;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import java.time.Instant;
@@ -10,8 +9,7 @@ import java.util.UUID;
 
 public class BillingMapper {
 
-    private static final ObjectMapper objectMapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule());
+    private static final ObjectMapper objectMapper = new ObjectMapper();
 
     public static BillingInvoiceDto mapToDto(final String rawJson) {
         if (rawJson == null || rawJson.trim().isEmpty()) {

@@ -11,7 +11,7 @@
   "private": true,
   "packageManager": "npm@11.6.0",
   "dependencies": {
-    "@angular/animations": "^21.2.26",
+    "@angular/animations": "^21.2.27",
     "@angular/cdk": "^21.2.14",
     "@angular/common": "^21.2.27",
     "@angular/compiler": "^21.2.27",
@@ -24,8 +24,8 @@
     "tslib": "^2.3.0"
   },
   "devDependencies": {
-    "@angular/build": "^22.3.1",
-    "@angular/cli": "^22.3.0",
+    "@angular/build": "^21.2.33",
+    "@angular/cli": "^21.2.33",
     "@angular/compiler-cli": "^21.2.27",
     "@emnapi/core": "^1.11.3",
     "@emnapi/runtime": "^1.11.3",
