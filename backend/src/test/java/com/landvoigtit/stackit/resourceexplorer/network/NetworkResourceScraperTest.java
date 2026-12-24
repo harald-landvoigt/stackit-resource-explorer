@@ -69,7 +69,7 @@ public class NetworkResourceScraperTest {
     }
 
     @Test
-    public void testDisabledServiceDoesNotRegisterAccessIssue() throws Exception {
+    public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
         final ApiException disabledException = new ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}");
         when(albApi.listLoadBalancers(eq(PROJECT_ID.toString()), eq("eu01"), any(), any()))
                 .thenThrow(disabledException);
@@ -77,7 +77,8 @@ public class NetworkResourceScraperTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK), isNull());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK), eq("eu01"));
     }
 
     @Test

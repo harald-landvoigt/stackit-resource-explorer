@@ -87,6 +87,8 @@ public class PublicIpResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg;
         String permissionDeniedRegion;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion;
     }
 
     private boolean scrapeProjectPublicIps(final Project project, final List<String> currentResourceIds) {
@@ -217,6 +219,8 @@ public class PublicIpResourceScraper {
         final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
         if (StackitConstants.isServiceDisabled(e) || isNotFoundOrNotEnabled(e, e.getMessage())) {
             log.debug("Public IPs not enabled or not found for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            context.serviceNotEnabled = true;
+            context.serviceNotEnabledRegion = region;
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied accessing Public IPs for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
             context.permissionDenied = true;
@@ -251,6 +255,13 @@ public class PublicIpResourceScraper {
                     context.permissionDeniedRegion,
                     403,
                     context.permissionDeniedMsg
+            );
+        } else if (context.serviceNotEnabled) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_PUBLIC_IP,
+                    context.serviceNotEnabledRegion
             );
         } else if (context.allRegionsSucceeded) {
             accessIssueRegistry.recordSuccess(

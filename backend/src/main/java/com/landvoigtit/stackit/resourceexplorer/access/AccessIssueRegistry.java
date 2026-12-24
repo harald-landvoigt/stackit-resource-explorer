@@ -55,6 +55,22 @@ public class AccessIssueRegistry {
     }
 
     /**
+     * Records that a STACKIT service is not enabled for a project/region (e.g. HTTP 403 "Service not enabled").
+     * Unlike a permission failure, this is not counted as an active access issue; it is shown as a distinct
+     * status in the project access matrix.
+     */
+    public void recordServiceNotEnabled(final String projectId, final String projectName, final String resourceType, final String region) {
+        if (projectId == null || projectId.isBlank() || resourceType == null) {
+            return;
+        }
+        updateProjectName(projectId, projectName);
+        final String normType = resourceType.toLowerCase();
+        projectStatuses.computeIfAbsent(projectId, k -> new ConcurrentHashMap<>())
+                .put(normType, AccessStatus.SERVICE_NOT_ENABLED);
+        activeIssues.remove(buildKey(projectId, normType));
+    }
+
+    /**
      * Records an access failure or permission denied issue for a project and resource type.
      */
     public void recordFailure(final String projectId,

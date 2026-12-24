@@ -94,6 +94,8 @@ public class DatabaseResourceScraper {
         String permissionDeniedMsg;
         Integer statusCode;
         String failedRegion;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion;
     }
 
     private boolean scrapeProjectDatabases(final Project project, final List<String> currentResourceIds) {
@@ -216,6 +218,8 @@ public class DatabaseResourceScraper {
 
         if (StackitConstants.isServiceDisabled(e)) {
             log.info("Database service '{}' disabled in project {} / region {}: {}", engine, projectIdStr, region, cleanMsg);
+            context.serviceNotEnabled = true;
+            context.serviceNotEnabledRegion = region;
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied for database service '{}' in project {} / region {}: {}", engine, projectIdStr, region, cleanMsg);
             context.succeeded = false;
@@ -240,6 +244,13 @@ public class DatabaseResourceScraper {
                     context.failedRegion,
                     context.statusCode,
                     context.permissionDeniedMsg
+            );
+        } else if (context.serviceNotEnabled) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_DATABASE,
+                    context.serviceNotEnabledRegion
             );
         } else {
             accessIssueRegistry.recordSuccess(

@@ -137,7 +137,8 @@ public class SkeResourceScraperTest {
         verify(repoMock, times(1)).persistOrUpdate(argThat(e -> "eu01/live-eu01".equals(e.getResourceId())));
         verify(repoMock, times(1)).softDeleteMissing(
                 StackitConstants.RESOURCE_TYPE_SKE, projId, List.of("eu01/live-eu01"));
-        verify(registryMock, times(1)).recordSuccess(projId, "Mixed Disabled Project", StackitConstants.RESOURCE_TYPE_SKE, null);
+        verify(registryMock, times(1)).recordServiceNotEnabled(projId, "Mixed Disabled Project", StackitConstants.RESOURCE_TYPE_SKE, "eu02");
+        verify(registryMock, never()).recordSuccess(anyString(), anyString(), anyString(), any());
         verify(registryMock, never()).recordFailure(any(), any(), any(), any(), any(), any());
     }
 

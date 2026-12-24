@@ -102,11 +102,12 @@ public class DatabaseResourceScraperTest {
         scraper.scrape();
 
         verify(registryMock, never()).recordFailure(anyString(), anyString(), anyString(), any(), anyInt(), anyString());
-        verify(registryMock, times(1)).recordSuccess(
+        verify(registryMock, never()).recordSuccess(anyString(), anyString(), anyString(), any());
+        verify(registryMock, times(1)).recordServiceNotEnabled(
                 eq("22222222-2222-2222-2222-222222222222"),
                 eq("Disabled DB Project"),
                 eq(StackitConstants.RESOURCE_TYPE_DATABASE),
-                isNull()
+                eq("eu01")
         );
         verify(repoMock, times(1)).softDeleteMissing(
                 eq(StackitConstants.RESOURCE_TYPE_DATABASE),

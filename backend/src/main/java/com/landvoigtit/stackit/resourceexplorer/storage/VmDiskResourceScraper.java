@@ -87,6 +87,8 @@ public class VmDiskResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg = null;
         String permissionDeniedRegion = null;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion = null;
 
         // Build server attachment lookup from active compute instances in this project
         final Map<String, String> serverNameMap = new HashMap<>();
@@ -188,6 +190,8 @@ public class VmDiskResourceScraper {
                 final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("VM Disks not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+                    serviceNotEnabled = true;
+                    serviceNotEnabledRegion = region;
                 } else if (StackitConstants.isPermissionIssue(e)) {
                     log.warn("Permission denied accessing VM Disks for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     permissionDenied = true;
@@ -204,6 +208,8 @@ public class VmDiskResourceScraper {
         if (accessIssueRegistry != null) {
             if (permissionDenied) {
                 accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, permissionDeniedRegion, 403, permissionDeniedMsg);
+            } else if (serviceNotEnabled) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, serviceNotEnabledRegion);
             } else if (allRegionsSucceeded) {
                 accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, null);
             }

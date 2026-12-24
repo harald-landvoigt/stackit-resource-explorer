@@ -1315,7 +1315,7 @@ describe('App', () => {
             iam: 'ACCESSIBLE',
             'dns-zone': 'ACCESSIBLE',
             database: 'ACCESSIBLE',
-            ske: 'ACCESSIBLE',
+            ske: 'SERVICE_NOT_ENABLED',
             billing: 'ACCESSIBLE'
           },
           hasAccessIssues: false
@@ -1439,6 +1439,21 @@ describe('App', () => {
       const notCheckedBadges = rows[0].querySelectorAll('.status-not-checked');
       expect(notCheckedBadges.length).toBe(1); // billing
       expect(notCheckedBadges[0].textContent?.trim()).toBe('N/A');
+
+      // Row 2 shows the distinct amber SERVICE_NOT_ENABLED badge for ske (not OK)
+      const disabledBadges = rows[1].querySelectorAll('.status-service-not-enabled');
+      expect(disabledBadges.length).toBe(1); // ske
+      expect(disabledBadges[0].textContent?.trim()).toBe('DISABLED');
+      expect(rows[1].querySelectorAll('.status-accessible').length).toBe(9);
+    });
+
+    it('should map matrix access statuses to badge labels', () => {
+      const fixture = TestBed.createComponent(App);
+      const app = fixture.componentInstance;
+      expect(app.matrixStatusLabel('ACCESSIBLE')).toBe('OK');
+      expect(app.matrixStatusLabel('ACCESS_DENIED')).toBe('DENIED');
+      expect(app.matrixStatusLabel('SERVICE_NOT_ENABLED')).toBe('DISABLED');
+      expect(app.matrixStatusLabel('NOT_CHECKED')).toBe('N/A');
     });
 
     it('should toggle matrix filter to show only projects with access issues', () => {

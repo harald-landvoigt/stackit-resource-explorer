@@ -104,6 +104,8 @@ public class StorageResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg = null;
         String permissionDeniedRegion = null;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion = null;
 
         for (final String region : regions) {
             try {
@@ -175,6 +177,8 @@ public class StorageResourceScraper {
                 final String msg = e.getMessage() != null ? e.getMessage() : "";
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("Storage not enabled for project {} in region {}: {}", projectIdStr, region, msg);
+                    serviceNotEnabled = true;
+                    serviceNotEnabledRegion = region;
                 } else if (StackitConstants.isPermissionIssue(msg)) {
                     log.warn("Permission denied accessing Storage resources for project {} in region {}: {}", projectIdStr, region, msg);
                     permissionDenied = true;
@@ -191,6 +195,8 @@ public class StorageResourceScraper {
         if (accessIssueRegistry != null) {
             if (permissionDenied) {
                 accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, permissionDeniedRegion, 403, permissionDeniedMsg);
+            } else if (serviceNotEnabled) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, serviceNotEnabledRegion);
             } else if (allRegionsSucceeded) {
                 accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, null);
             }

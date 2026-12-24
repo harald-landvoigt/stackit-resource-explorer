@@ -1149,6 +1149,19 @@ export class App implements OnInit, OnDestroy {
     return row.statuses?.[resourceType] || 'NOT_CHECKED';
   }
 
+  matrixStatusLabel(status: AccessStatus): string {
+    switch (status) {
+      case 'ACCESSIBLE':
+        return 'OK';
+      case 'ACCESS_DENIED':
+        return 'DENIED';
+      case 'SERVICE_NOT_ENABLED':
+        return 'DISABLED';
+      default:
+        return 'N/A';
+    }
+  }
+
   toggleAccessFilterMode(): void {
     this.accessFilterMode.update((mode) => (mode === 'ALL' ? 'ISSUES_ONLY' : 'ALL'));
     this.syncUrlToState();

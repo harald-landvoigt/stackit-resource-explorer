@@ -68,7 +68,7 @@ public class ComputeResourceScraperUnitTest {
     }
 
     @Test
-    public void testDisabledServiceDoesNotRegisterAccessIssue() throws Exception {
+    public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
         final ApiException disabledException = new ApiException(404, "404 Not Found");
         when(iaasApi.listServers(eq(PROJECT_ID), anyBoolean(), any()))
                 .thenThrow(disabledException);
@@ -76,7 +76,8 @@ public class ComputeResourceScraperUnitTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_COMPUTE), isNull());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_COMPUTE), eq("eu01"));
     }
 
     @Test

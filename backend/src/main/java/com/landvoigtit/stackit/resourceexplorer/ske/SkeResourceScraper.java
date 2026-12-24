@@ -89,6 +89,8 @@ public class SkeResourceScraper {
         String permissionDeniedMsg;
         Integer statusCode;
         String failedRegion;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion;
     }
 
     private int scrapeProjectSafely(final Project project, final List<String> regions) {
@@ -215,6 +217,8 @@ public class SkeResourceScraper {
 
         if (StackitConstants.isServiceDisabled(e)) {
             log.info("SKE service disabled in project {} / region {}: {}", projectIdStr, region, cleanMsg);
+            context.serviceNotEnabled = true;
+            context.serviceNotEnabledRegion = region;
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied for SKE service in project {} / region {}: {}", projectIdStr, region, cleanMsg);
             context.succeeded = false;
@@ -246,6 +250,13 @@ public class SkeResourceScraper {
                     context.failedRegion,
                     context.statusCode,
                     context.permissionDeniedMsg
+            );
+        } else if (context.serviceNotEnabled) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_SKE,
+                    context.serviceNotEnabledRegion
             );
         } else if (context.succeeded) {
             accessIssueRegistry.recordSuccess(

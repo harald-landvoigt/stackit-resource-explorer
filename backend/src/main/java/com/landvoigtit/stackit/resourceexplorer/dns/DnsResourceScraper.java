@@ -83,6 +83,7 @@ public class DnsResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg;
         Integer statusCode;
+        boolean serviceNotEnabled = false;
     }
 
     private boolean scrapeProjectDnsZones(
@@ -294,6 +295,7 @@ public class DnsResourceScraper {
         if (StackitConstants.isServiceDisabled(e) || isNotFoundOrNotEnabled(e, cleanedMsg)) {
             log.debug("DNS service not enabled or not found for project {}: {}", projectIdStr, cleanedMsg);
             context.succeeded = true;
+            context.serviceNotEnabled = true;
         } else if (StackitConstants.isPermissionIssue(cleanedMsg)) {
             log.warn("Permission denied accessing DNS for project {}: {}", projectIdStr, cleanedMsg);
             context.succeeded = false;
@@ -328,6 +330,13 @@ public class DnsResourceScraper {
                     null,
                     context.statusCode != null ? context.statusCode : 403,
                     context.permissionDeniedMsg
+            );
+        } else if (context.serviceNotEnabled) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_DNS_ZONE,
+                    null
             );
         } else if (context.succeeded) {
             accessIssueRegistry.recordSuccess(

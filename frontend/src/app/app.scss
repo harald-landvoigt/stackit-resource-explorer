@@ -1531,6 +1531,17 @@
     }
   }
 
+  &.status-service-not-enabled {
+    background-color: rgba(245, 158, 11, 0.15);
+    border: 1px solid #f59e0b;
+    color: #fbbf24;
+
+    .status-indicator {
+      background-color: #f59e0b;
+      box-shadow: 0 0 6px rgba(245, 158, 11, 0.6);
+    }
+  }
+
   &.status-not-checked {
     background-color: rgba(107, 114, 128, 0.15);
     border: 1px solid #4b5563;

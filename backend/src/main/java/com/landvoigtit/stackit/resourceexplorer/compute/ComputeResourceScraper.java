@@ -87,6 +87,8 @@ public class ComputeResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg = null;
         String permissionDeniedRegion = null;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion = null;
 
         for (final String region : regions) {
             try {
@@ -113,6 +115,8 @@ public class ComputeResourceScraper {
                 final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("Compute not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+                    serviceNotEnabled = true;
+                    serviceNotEnabledRegion = region;
                 } else if (StackitConstants.isPermissionIssue(e)) {
                     log.warn("Permission denied accessing Compute resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     permissionDenied = true;
@@ -129,6 +133,8 @@ public class ComputeResourceScraper {
         if (accessIssueRegistry != null) {
             if (permissionDenied) {
                 accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, permissionDeniedRegion, 403, permissionDeniedMsg);
+            } else if (serviceNotEnabled) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, serviceNotEnabledRegion);
             } else if (allRegionsSucceeded) {
                 accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, null);
             }

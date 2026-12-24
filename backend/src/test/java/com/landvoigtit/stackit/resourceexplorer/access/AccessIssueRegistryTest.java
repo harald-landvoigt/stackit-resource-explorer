@@ -49,6 +49,46 @@ class AccessIssueRegistryTest {
     }
 
     @Test
+    void testRecordServiceNotEnabledIsNotAnAccessIssue() {
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertNotNull(summary);
+        assertEquals(1, summary.getTotalProjectsChecked());
+        assertEquals(0, summary.getTotalIssues(), "Service not enabled must not count as an access issue");
+        assertEquals(0, summary.getAffectedProjectsCount());
+        assertTrue(summary.getIssues().isEmpty());
+
+        final ProjectAccessMatrixRowDto row = summary.getMatrix().getFirst();
+        assertFalse(row.isHasAccessIssues());
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getStatuses().get("ske"));
+        assertEquals(AccessStatus.NOT_CHECKED, row.getStatuses().get("compute"));
+    }
+
+    @Test
+    void testServiceNotEnabledTransitions() {
+        // disabled -> recovered to accessible clears the distinct status
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "dns-zone", null);
+        registry.recordSuccess("p-1", "Project Alpha", "dns-zone", null);
+        assertEquals(AccessStatus.ACCESSIBLE, registry.getSummary().getMatrix().getFirst().getStatuses().get("dns-zone"));
+
+        // disabled -> permission denied becomes a real access issue
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "compute", "eu01");
+        registry.recordFailure("p-1", "Project Alpha", "compute", "eu01", 403, "Forbidden");
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertEquals(AccessStatus.ACCESS_DENIED, summary.getMatrix().getFirst().getStatuses().get("compute"));
+        assertTrue(summary.getMatrix().getFirst().isHasAccessIssues());
+        assertEquals(1, summary.getTotalIssues());
+
+        // permission denied -> service not enabled clears the active issue
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "compute", "eu01");
+        final AccessIssuesSummaryDto cleared = registry.getSummary();
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, cleared.getMatrix().getFirst().getStatuses().get("compute"));
+        assertEquals(0, cleared.getTotalIssues());
+        assertFalse(cleared.getMatrix().getFirst().isHasAccessIssues());
+    }
+
+    @Test
     void testRecoveryOverwritesFailure() {
         registry.recordFailure("p-1", "Project Alpha", "network", "eu01", 401, "Unauthorized");
         assertEquals(1, registry.getSummary().getTotalIssues());

@@ -95,6 +95,8 @@ public class NetworkResourceScraper {
         boolean permissionDenied = false;
         String permissionDeniedMsg = null;
         String permissionDeniedRegion = null;
+        boolean serviceNotEnabled = false;
+        String serviceNotEnabledRegion = null;
 
         for (final String region : regions) {
             try {
@@ -116,6 +118,8 @@ public class NetworkResourceScraper {
                 final String msg = e.getMessage() != null ? e.getMessage() : "";
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("ALB not enabled for project {} in region {}: {}", projectIdStr, region, msg);
+                    serviceNotEnabled = true;
+                    serviceNotEnabledRegion = region;
                 } else if (StackitConstants.isPermissionIssue(msg)) {
                     log.warn("Permission denied accessing ALB resources for project {} in region {}: {}", projectIdStr, region, msg);
                     permissionDenied = true;
@@ -132,6 +136,8 @@ public class NetworkResourceScraper {
         if (accessIssueRegistry != null) {
             if (permissionDenied) {
                 accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, permissionDeniedRegion, 403, permissionDeniedMsg);
+            } else if (serviceNotEnabled) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, serviceNotEnabledRegion);
             } else if (allRegionsSucceeded) {
                 accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, null);
             }

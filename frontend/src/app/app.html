@@ -876,10 +876,10 @@
                         @for (rt of matrixResourceTypes; track rt.key) {
                           <td class="matrix-status-cell">
                             <span class="status-badge"
-                                  [ngClass]="'status-' + getMatrixStatus(row, rt.key).toLowerCase().replace('_', '-')"
+                                  [ngClass]="'status-' + getMatrixStatus(row, rt.key).toLowerCase().replaceAll('_', '-')"
                                   [title]="row.projectName + ' ' + rt.label + ': ' + getMatrixStatus(row, rt.key)">
                               <span class="status-indicator"></span>
-                              <span class="status-text">{{ getMatrixStatus(row, rt.key) === 'ACCESS_DENIED' ? 'DENIED' : (getMatrixStatus(row, rt.key) === 'ACCESSIBLE' ? 'OK' : 'N/A') }}</span>
+                              <span class="status-text">{{ matrixStatusLabel(getMatrixStatus(row, rt.key)) }}</span>
                             </span>
                           </td>
                         }

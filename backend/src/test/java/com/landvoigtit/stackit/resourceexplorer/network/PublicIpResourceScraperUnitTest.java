@@ -67,7 +67,7 @@ public class PublicIpResourceScraperUnitTest {
     }
 
     @Test
-    public void testDisabledServiceDoesNotRegisterAccessIssue() throws Exception {
+    public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
         final ApiException disabledException = new ApiException(404, "404 Not Found");
         when(iaasApi.listPublicIPs(eq(PROJECT_ID), eq("eu01"), any()))
                 .thenThrow(disabledException);
@@ -75,7 +75,8 @@ public class PublicIpResourceScraperUnitTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_PUBLIC_IP), isNull());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_PUBLIC_IP), eq("eu01"));
     }
 
     @Test
