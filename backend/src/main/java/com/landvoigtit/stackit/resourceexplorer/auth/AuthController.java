@@ -39,6 +39,7 @@ public class AuthController {
     private final Instance<OidcSession> oidcSessionInstance;
     private final Instance<OidcConfigurationMetadata> metadataInstance;
     private final Instance<JsonWebToken> accessTokenInstance;
+    private final ExternalBaseUrlResolver externalBaseUrlResolver;
 
     @Inject
     @IdToken
@@ -50,8 +51,10 @@ public class AuthController {
             final SecurityIdentity securityIdentity,
             final Instance<OidcSession> oidcSessionInstance,
             final Instance<OidcConfigurationMetadata> metadataInstance,
-            final Instance<JsonWebToken> accessTokenInstance) {
-        this(authConfig, securityIdentity, oidcSessionInstance, metadataInstance, null, accessTokenInstance);
+            final Instance<JsonWebToken> accessTokenInstance,
+            final ExternalBaseUrlResolver externalBaseUrlResolver) {
+        this(authConfig, securityIdentity, oidcSessionInstance, metadataInstance, null, accessTokenInstance,
+                externalBaseUrlResolver);
     }
 
     AuthController(
@@ -60,13 +63,15 @@ public class AuthController {
             final Instance<OidcSession> oidcSessionInstance,
             final Instance<OidcConfigurationMetadata> metadataInstance,
             final Instance<JsonWebToken> idTokenInstance,
-            final Instance<JsonWebToken> accessTokenInstance) {
+            final Instance<JsonWebToken> accessTokenInstance,
+            final ExternalBaseUrlResolver externalBaseUrlResolver) {
         this.authConfig = authConfig;
         this.securityIdentity = securityIdentity;
         this.oidcSessionInstance = oidcSessionInstance;
         this.metadataInstance = metadataInstance;
         this.idTokenInstance = idTokenInstance;
         this.accessTokenInstance = accessTokenInstance;
+        this.externalBaseUrlResolver = externalBaseUrlResolver;
     }
 
     /**
@@ -242,21 +247,7 @@ public class AuthController {
     }
 
     private String resolveExternalBaseUrl(final UriInfo uriInfo, final HttpHeaders headers) {
-        final String explicit = authConfig.getPublicUrl().orElse(null);
-        if (explicit != null) {
-            return explicit;
-        }
-        final URI baseUri = uriInfo != null ? uriInfo.getBaseUri() : null;
-        final String scheme = firstNonBlank(
-                firstHeaderValue(headers, "X-Forwarded-Proto"),
-                baseUri != null ? baseUri.getScheme() : null,
-                "http");
-        final String host = firstNonBlank(
-                firstHeaderValue(headers, "X-Forwarded-Host"),
-                firstHeaderValue(headers, HttpHeaders.HOST),
-                baseUri != null ? baseUri.getAuthority() : null,
-                "localhost");
-        return scheme + "://" + host;
+        return externalBaseUrlResolver.resolve(uriInfo, headers != null ? headers.getRequestHeaders() : null);
     }
 
     private static JsonWebToken resolveToken(final Instance<JsonWebToken> instance) {
@@ -296,20 +287,6 @@ public class AuthController {
         }
         final String text = raw.toString().trim();
         return text.isEmpty() ? null : text;
-    }
-
-    private static String firstHeaderValue(final HttpHeaders headers, final String name) {
-        if (headers == null || name == null) {
-            return null;
-        }
-        final String value = headers.getHeaderString(name);
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        final int commaIdx = value.indexOf(',');
-        final String first = commaIdx >= 0 ? value.substring(0, commaIdx) : value;
-        final String trimmed = first.trim();
-        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static String firstNonBlank(final String... candidates) {

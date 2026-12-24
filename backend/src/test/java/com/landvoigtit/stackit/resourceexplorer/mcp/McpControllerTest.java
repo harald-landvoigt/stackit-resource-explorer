@@ -312,4 +312,19 @@ public class McpControllerTest {
             .then()
             .statusCode(405);
     }
+
+    @Test
+    public final void testProtectedResourceMetadataReturns404WhenAuthDisabled() {
+        given()
+            .when()
+            .get("/.well-known/oauth-protected-resource")
+            .then()
+            .statusCode(404);
+
+        given()
+            .when()
+            .get("/.well-known/oauth-protected-resource/mcp")
+            .then()
+            .statusCode(404);
+    }
 }

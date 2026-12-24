@@ -6,6 +6,7 @@ import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.inject.Instance;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import org.eclipse.microprofile.jwt.JsonWebToken;
@@ -33,9 +34,9 @@ public class AuthControllerTest {
 
     @Test
     public void testMeWhenDisabled() {
+        final AuthConfig config = buildConfig(false, "generic", Optional.empty(), Optional.empty());
         final AuthController controller = new AuthController(
-                buildConfig(false, "generic", Optional.empty(), Optional.empty()),
-                null, null, null, null, null);
+                config, null, null, null, null, null, new ExternalBaseUrlResolver(config));
         final AuthStatusDto dto = controller.me();
         assertFalse(dto.authEnabled());
         assertFalse(dto.authenticated());
@@ -47,9 +48,9 @@ public class AuthControllerTest {
     public void testMeWhenEnabledAndAnonymous() {
         final SecurityIdentity anonymous = mock(SecurityIdentity.class);
         when(anonymous.isAnonymous()).thenReturn(true);
+        final AuthConfig config = buildConfig(true, "entra", Optional.empty(), Optional.empty());
         final AuthController controller = new AuthController(
-                buildConfig(true, "entra", Optional.empty(), Optional.empty()),
-                anonymous, null, null, null, null);
+                config, anonymous, null, null, null, null, new ExternalBaseUrlResolver(config));
 
         final AuthStatusDto dto = controller.me();
         assertTrue(dto.authEnabled());
@@ -76,9 +77,9 @@ public class AuthControllerTest {
         when(idTokenInst.isResolvable()).thenReturn(true);
         when(idTokenInst.get()).thenReturn(idToken);
 
+        final AuthConfig config = buildConfig(true, "entra", Optional.empty(), Optional.empty());
         final AuthController entraController = new AuthController(
-                buildConfig(true, "entra", Optional.empty(), Optional.empty()),
-                identity, null, null, idTokenInst, null);
+                config, identity, null, null, idTokenInst, null, new ExternalBaseUrlResolver(config));
 
         final AuthStatusDto dto = entraController.me();
         assertTrue(dto.authenticated());
@@ -90,9 +91,9 @@ public class AuthControllerTest {
 
     @Test
     public void testLoginSanitizesReturnTo() {
+        final AuthConfig config = buildConfig(true, "keycloak", Optional.empty(), Optional.empty());
         final AuthController controller = new AuthController(
-                buildConfig(true, "keycloak", Optional.empty(), Optional.empty()),
-                null, null, null, null, null);
+                config, null, null, null, null, null, new ExternalBaseUrlResolver(config));
 
         final Response safe = controller.login("/?q=ske&tab=access");
         assertEquals(303, safe.getStatus());
@@ -128,13 +129,15 @@ public class AuthControllerTest {
 
         final UriInfo uriInfo = mock(UriInfo.class);
         when(uriInfo.getBaseUri()).thenReturn(URI.create("http://localhost:8081/"));
+        final MultivaluedHashMap<String, String> requestHeaders = new MultivaluedHashMap<>();
+        requestHeaders.putSingle("X-Forwarded-Proto", "https");
+        requestHeaders.putSingle("X-Forwarded-Host", "explorer.example.com");
         final HttpHeaders headers = mock(HttpHeaders.class);
-        when(headers.getHeaderString("X-Forwarded-Proto")).thenReturn("https");
-        when(headers.getHeaderString("X-Forwarded-Host")).thenReturn("explorer.example.com");
+        when(headers.getRequestHeaders()).thenReturn(requestHeaders);
 
+        final AuthConfig keycloakConfig = buildConfig(true, "keycloak", Optional.empty(), Optional.empty());
         final AuthController keycloakController = new AuthController(
-                buildConfig(true, "keycloak", Optional.empty(), Optional.empty()),
-                identity, sessionInst, null, idTokenInst, null);
+                keycloakConfig, identity, sessionInst, null, idTokenInst, null, new ExternalBaseUrlResolver(keycloakConfig));
 
         final LogoutResponseDto kcLogout = keycloakController.logout(uriInfo, headers);
         verify(oidcSession).logout();
@@ -142,11 +145,11 @@ public class AuthControllerTest {
         assertTrue(kcLogout.logoutUrl().contains("post_logout_redirect_uri=https%3A%2F%2Fexplorer.example.com%2F"));
         assertTrue(kcLogout.logoutUrl().contains("id_token_hint=raw-id-jwt"));
 
+        final AuthConfig cognitoConfig = buildConfig(true, "cognito",
+                Optional.of("https://my-app.auth.eu-central-1.amazoncognito.com/logout"),
+                Optional.of("https://explorer.example.com"));
         final AuthController cognitoController = new AuthController(
-                buildConfig(true, "cognito",
-                        Optional.of("https://my-app.auth.eu-central-1.amazoncognito.com/logout"),
-                        Optional.of("https://explorer.example.com")),
-                identity, sessionInst, null, idTokenInst, null);
+                cognitoConfig, identity, sessionInst, null, idTokenInst, null, new ExternalBaseUrlResolver(cognitoConfig));
 
         final LogoutResponseDto cogLogout = cognitoController.logout(uriInfo, headers);
         assertTrue(cogLogout.logoutUrl().startsWith("https://my-app.auth.eu-central-1.amazoncognito.com/logout?"));

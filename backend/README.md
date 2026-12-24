@@ -331,11 +331,14 @@ Returns cached current-month expenditure aggregated per project and organization
 Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
 
 ### Authentication Endpoints (`/auth/*`)
-When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources`, `/resources/**`, and `/mcp` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`).
+When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources`, `/resources/**`, and `/mcp` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`). Unauthenticated `/mcp` responses additionally carry `WWW-Authenticate: Bearer resource_metadata="<public-base-url>/.well-known/oauth-protected-resource/mcp"` (RFC 9728); `/resources/**` responses are unchanged.
 
 - **`GET /auth/me`**: Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user, idleTimeoutSeconds }`.
 - **`GET /auth/login?returnTo=/`**: Requires authentication via `AuthHttpSecurityPolicy` (initiating the IdP OIDC redirect when anonymous) and redirects (`303`) to a validated relative `returnTo` path.
 - **`POST /auth/logout`**: Clears the local `OidcSession` and returns `{ "logoutUrl": "..." }` for RP-initiated or Cognito Hosted UI logout.
+
+### Protected Resource Metadata (`/.well-known/oauth-protected-resource`, RFC 9728)
+Unauthenticated discovery endpoints for MCP clients (Antigravity, Claude Code, VS Code, Cursor, ...). `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/mcp` return `404` when `STACKIT_AUTH_ENABLED=false`, otherwise `200` JSON with `resource` (public base URL + path suffix), `authorization_servers` (browser-reachable `issuer` from the IdP's OIDC discovery metadata, falling back to `STACKIT_AUTH_ISSUER_URL`), `scopes_supported`, and `bearer_methods_supported: ["header"]`. Nginx and the Angular dev proxy forward this path to the backend. See [docs/authentication.md](../docs/authentication.md#mcp-client-sign-in-via-oauth-21-discovery-rfc-9728) for the IdP PKCE / Dynamic Client Registration (RFC 7591) requirements.
 
 ## MCP Server
 
@@ -348,7 +351,7 @@ When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/
   - `get_billing_summary` — per project/organization billing summary.
   - `get_access_issues` — consolidated access-issues audit report.
 - **Skills** (MCP prompts): `resource-overview`, `billing-report`, `access-issues-report` — reusable prompt templates that instruct the agent which tool to call.
-- **Authentication**: identical to the REST endpoint for the UI — when `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` protects `/mcp` and returns JSON `401` for unauthenticated requests; cookie BFF sessions and `Authorization: Bearer <jwt>` are both accepted. Nginx proxies `/mcp` to the backend exactly like `/resources`.
+- **Authentication**: identical to the REST endpoint for the UI — when `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` protects `/mcp` and returns JSON `401` for unauthenticated requests; cookie BFF sessions and `Authorization: Bearer <jwt>` are both accepted. Unauthenticated `/mcp` 401s include a `WWW-Authenticate: Bearer resource_metadata="..."` header (RFC 9728) pointing at the unauthenticated `/.well-known/oauth-protected-resource/mcp` metadata endpoint, so MCP clients can sign in via browser redirect + PKCE automatically (the IdP must support PKCE `S256` and ideally Dynamic Client Registration, RFC 7591). Nginx proxies `/mcp` and `/.well-known/oauth-protected-resource` to the backend exactly like `/resources`.
 
 Example session:
 

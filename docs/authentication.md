@@ -150,6 +150,34 @@ curl -H "Authorization: Bearer $ACCESS_TOKEN" https://<your-host>/resources
 
 ---
 
+## MCP Client Sign-In via OAuth 2.1 Discovery (RFC 9728)
+
+When `STACKIT_AUTH_ENABLED=true`, the MCP endpoint advertises itself as an OAuth 2.0 Protected Resource ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)) so MCP clients (Antigravity, Claude Code, VS Code, Cursor, ...) can sign in automatically via **browser redirect + PKCE** instead of requiring manually copied, short-lived Bearer JWTs:
+
+- Unauthenticated requests to `/mcp` return `401` with an additional header (responses for `/resources/**` are unchanged):
+
+  ```http
+  WWW-Authenticate: Bearer resource_metadata="https://<your-host>/.well-known/oauth-protected-resource/mcp"
+  ```
+
+- `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/mcp` are **unauthenticated** (proxied to the backend by `docker/nginx.conf` and `frontend/proxy.conf.json`). They return `404` when `STACKIT_AUTH_ENABLED=false`, otherwise `200` JSON:
+
+  ```json
+  {
+    "resource": "https://<your-host>/mcp",
+    "authorization_servers": ["https://sso.example.com/realms/<your-realm>"],
+    "scopes_supported": ["openid", "profile", "email"],
+    "bearer_methods_supported": ["header"]
+  }
+  ```
+
+  - `resource` is derived from the public base URL (`STACKIT_AUTH_PUBLIC_URL`, or `X-Forwarded-Host` / `X-Forwarded-Proto` behind the reverse proxy) plus the path suffix (`/mcp` for the suffixed endpoint).
+  - `authorization_servers` prefers the browser-reachable `issuer` from the IdP's OIDC discovery metadata — e.g. `http://localhost:8180/...` in local Docker Compose instead of the internal `http://keycloak:8180/...` — and falls back to `STACKIT_AUTH_ISSUER_URL`.
+
+**IdP requirements for MCP clients**: the IdP must support **PKCE (`S256`)** on the Authorization Code Flow (enforced via `STACKIT_AUTH_PKCE_REQUIRED=true`) and should support **Dynamic Client Registration (RFC 7591)** so MCP clients can register themselves automatically at sign-in. If the IdP has no DCR endpoint, pre-register a **public client** (no client secret, PKCE required) per MCP client with a loopback redirect URI such as `http://localhost:<port>/callback`.
+
+---
+
 ## Diagnostics & Observability
 
 When `STACKIT_AUTH_ENABLED=true`, the backend emits structured, secret-safe OIDC diagnostics to help troubleshoot IdP connectivity:

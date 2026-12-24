@@ -10,5 +10,9 @@
   "/mcp": {
     "target": "http://localhost:8080",
     "secure": false
+  },
+  "/.well-known/oauth-protected-resource": {
+    "target": "http://localhost:8080",
+    "secure": false
   }
 }
