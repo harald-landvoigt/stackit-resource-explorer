@@ -37,7 +37,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
 ┌───────────────────────────┐         ┌───────────────────────────┐
 │   AI Agents (MCP Clients) │         │  Angular Web Application  │
 │ Claude Code · VS Code ·   │         │   (Port 8081 via Nginx)   │
-│ Cursor · Antigravity      │         └─────────────┬─────────────┘
+│ Cursor · Antigravity      │         │                           │
 └─────────────┬─────────────┘         └─────────────┬─────────────┘
               │ POST /mcp (JSON-RPC 2.0)            │ /resources
               │                                     ▼
@@ -145,7 +145,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - Sanitizes and truncates upstream HTTP error bodies to a maximum of 500 characters, scrubbing reflected headers or internal tokens.
     - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
     - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
-  - **MCP Server for AI Agents**: `POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) Streamable HTTP endpoint (stateless JSON-RPC 2.0) with read-only tools (`search_resources`, `get_resource`, `get_billing_summary`, `get_access_issues`) and agent skills (prompts: `resource-overview`, `billing-report`, `access-issues-report`) that query the same resource database as the UI. The endpoint is protected by the same OIDC authentication as `/resources/**` (see [MCP Client & IdP Setup Guide](docs/mcp.md), [ADR-0002](docs/adr/0002-mcp-streamable-http-server.md), and [backend/README.md](backend/README.md#mcp-server)).
+- **MCP Server for AI Agents**: `POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) Streamable HTTP endpoint (stateless JSON-RPC 2.0) with read-only tools (`search_resources`, `get_resource`, `get_billing_summary`, `get_access_issues`) and agent skills (prompts: `resource-overview`, `billing-report`, `access-issues-report`) that query the same resource database as the UI. The endpoint is protected by the same OIDC authentication as `/resources/**` (see [MCP Client & IdP Setup Guide](docs/mcp.md), [ADR-0002](docs/adr/0002-mcp-streamable-http-server.md), and [backend/README.md](backend/README.md#mcp-server)).
 - **High-Performance Architecture & Flyway Migrations**:
   - **Single-Query Aggregations (`GROUPING SETS`)**: Aggregations across all four dimensions are consolidated into a single native SQL query using PostgreSQL `GROUPING SETS ((type), (region), (status), (project_id))` over a single filtered CTE, eliminating multiple database round-trips.
   - **Write Amplification & GIN Index Elimination**: `StackitResourceRepository.persistOrUpdate` performs diff detection on incoming resources to skip writes when fields have not changed, eliminating unnecessary `tsvector` regeneration and PostgreSQL GIN index churn. Batch persistence is supported via `persistOrUpdateAll`.

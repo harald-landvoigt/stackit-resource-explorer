@@ -7,6 +7,15 @@ STACKIT Resource Explorer exposes an **MCP (Model Context Protocol) server** at 
 - **Protocol versions**: `2024-11-05`, `2025-03-26`, `2025-06-18` are negotiated in `initialize`.
 - **Authentication**: identical to the REST API — when `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` protects `/mcp` (JSON `401` when unauthenticated); BFF cookie sessions and `Authorization: Bearer <jwt>` are both accepted.
 
+### Server URLs
+
+| Deployment | MCP endpoint URL |
+| :--- | :--- |
+| Docker Compose (`docker/docker-compose.yml`, Nginx frontend) | `http://localhost:8081/mcp` |
+| Local backend only (`./mvnw quarkus:dev`) | `http://localhost:8080/mcp` |
+| Frontend dev server (`ng serve`, via `frontend/proxy.conf.json`) | `http://localhost:4200/mcp` |
+| Production (reverse proxy / Ingress) | `https://<your-host>/mcp` |
+
 ---
 
 ## Tools & Skills
@@ -77,6 +86,42 @@ Any MCP client that supports the **Streamable HTTP** transport can connect by ad
 
 Refer to your client's documentation (Claude Code `claude mcp add --transport http ...`, VS Code `mcp.json`, Cursor, Antigravity, ...) for the exact configuration syntax. The server is stateless, so no session setup beyond `initialize` is required.
 
+### Client configuration examples
+
+**Antigravity** (`~/.gemini/antigravity/mcp_config.json`) — pin the shared public client via `oauth.clientId`:
+
+```json
+{
+  "mcpServers": {
+    "stackit-resource-explorer": {
+      "serverUrl": "http://localhost:8081/mcp",
+      "oauth": { "clientId": "mcp" }
+    }
+  }
+}
+```
+
+**Claude Code** (CLI):
+
+```bash
+claude mcp add --transport http --client-id mcp stackit-resource-explorer http://localhost:8081/mcp
+```
+
+**Mistral Vibe** (`~/.vibe/config.toml`):
+
+```toml
+[[mcp_servers]]
+name = "stackit-resource-explorer"
+transport = "http"
+url = "http://localhost:8081/mcp"
+
+[mcp_servers.auth]
+type = "oauth"
+client_id = "mcp"
+```
+
+(With `type = "oauth"`, Vibe runs the Authorization Code + PKCE flow on its built-in loopback listener at `http://127.0.0.1:47823/callback` — see the Keycloak redirect-URI notes below.)
+
 ### Option A: Sign in via OAuth 2.1 browser flow (recommended when auth is enabled)
 
 When `STACKIT_AUTH_ENABLED=true`, MCP clients can sign in automatically — no manually copied tokens:
@@ -129,7 +174,12 @@ The configured OIDC IdP (see [docs/authentication.md](authentication.md)) must s
 
 1. **PKCE (`S256`) on the Authorization Code Flow** — enforced by the explorer (`STACKIT_AUTH_PKCE_REQUIRED=true`).
 2. **Dynamic Client Registration (RFC 7591)** — *preferred*, so MCP clients can register themselves automatically during sign-in (Keycloak, Auth0, Okta, Entra ID and most modern IdPs support DCR or an equivalent).
-3. **If the IdP has no DCR endpoint**: pre-register a **public client** per MCP client (no client secret, PKCE required) with a loopback redirect URI such as `http://localhost:<port>/callback` / `http://127.0.0.1:<port>/callback`, as required by the MCP OAuth flow.
+3. **If the IdP has no DCR endpoint**: pre-register a **public client** per MCP client (no client secret, PKCE required) with RFC 8252 port-less loopback redirect URIs such as `http://127.0.0.1/callback` / `http://localhost/callback` (see the Keycloak notes below), as required by the MCP OAuth flow.
+
+### Keycloak gotchas: DCR & redirect URIs
+
+- **Anonymous Dynamic Client Registration is rejected by default**: Keycloak's default **Trusted Hosts** policy for the anonymous client-registration endpoint answers DCR attempts with `403 insufficient_scope`. The recommended setup on Keycloak is therefore to skip DCR and create one shared **public PKCE (`S256`) client** in the realm — e.g. client ID `mcp` with **Client authentication OFF** — and point every MCP client at that `client_id` (see the examples above).
+- **No port wildcards in redirect URIs**: Keycloak does not allow entries like `http://localhost:<port>/callback`. Register the RFC 8252 **port-less loopback** URIs `http://127.0.0.1/callback` and `http://localhost/callback` instead, plus fixed callbacks where a client needs them — e.g. `https://antigravity.google/oauth-callback` (Antigravity) and `http://127.0.0.1:47823/callback` (Mistral Vibe).
 
 > [!NOTE]
 > The explorer never stores MCP client secrets — it only validates Bearer JWTs issued by your IdP, exactly like the `/resources/**` REST API (Quarkus OIDC `HYBRID` mode).
