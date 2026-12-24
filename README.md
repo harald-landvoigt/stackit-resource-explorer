@@ -10,7 +10,7 @@ A comprehensive resource discovery, cataloging, querying, and visual exploration
 
 The application consists of a high-performance **Quarkus (Java 21)** backend, an **Angular (Angular Material M3)** frontend with a modern black-and-orange theme, and a **PostgreSQL** relational database.
 
-[Backend Docs](backend/README.md) · [Frontend Docs](frontend/README.md) · [Authentication Guide](docs/authentication.md) · [Architecture Decisions](docs/adr/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+[Backend Docs](backend/README.md) · [Frontend Docs](frontend/README.md) · [Authentication Guide](docs/authentication.md) · [MCP Client & IdP Guide](docs/mcp.md) · [Architecture Decisions](docs/adr/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 > [!WARNING]
 > **Early Project Status**: This project is in active, early-stage development. APIs, data schemas, and UI components may evolve rapidly. Built-in OIDC user authentication is **opt-in and disabled by default** (`STACKIT_AUTH_ENABLED=false`)—either enable OIDC authentication ([Authentication Guide](docs/authentication.md)) or deploy inside a trusted network / behind an authenticating reverse proxy (see [SECURITY.md](SECURITY.md)). Feedback, issues, and contributions are welcome!
@@ -34,32 +34,33 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
 ## Architecture Overview
 
 ```
-                          ┌───────────────────────────┐
-                          │  Angular Web Application  │
-                          │   (Port 8081 via Nginx)   │
-                          └─────────────┬─────────────┘
-                                        │ /resources
-                                        ▼
-                          ┌───────────────────────────┐
-                          │   Quarkus Backend (JVM)   │
-                          │        (Port 8080)        │
-                          └───────┬───────────┬───────┘
-                                  │           │
-                 Scrapes Cloud    │           │ Persists / Queries
-                                  ▼           ▼
-                     ┌──────────────────┐  ┌──────────────────────┐
-                     │   STACKIT APIs   │  │ PostgreSQL Database  │
-                     │  - Resource Mgr  │  │     (Port 5432)      │
-                     │  - IaaS (VM/VPC) │  └──────────────────────┘
-                     │  - Block Storage │
-                     │  - Load Balancer │
-                     │  - ObjectStorage │
-                     │  - IAM / SA      │
-                     │  - DNS           │
-                     │  - Databases     │
-                     │  - SKE (K8s)     │
-                     │  - Cost API v3   │
-                     └──────────────────┘
+┌───────────────────────────┐         ┌───────────────────────────┐
+│   AI Agents (MCP Clients) │         │  Angular Web Application  │
+│ Claude Code · VS Code ·   │         │   (Port 8081 via Nginx)   │
+│ Cursor · Antigravity      │         │                           │
+└─────────────┬─────────────┘         └─────────────┬─────────────┘
+              │ POST /mcp (JSON-RPC 2.0)            │ /resources
+              │                                     ▼
+              │                       ┌───────────────────────────┐
+              └──────────────────────►│   Quarkus Backend (JVM)   │
+                                      │        (Port 8080)        │
+                                      └───────┬───────────┬───────┘
+                                              │           │
+                 Scrapes Cloud                │           │ Persists / Queries
+                                              ▼           ▼
+                              ┌──────────────────┐    ┌──────────────────────┐
+                              │   STACKIT APIs   │    │ PostgreSQL Database  │
+                              │  - Resource Mgr  │    │     (Port 5432)      │
+                              │  - IaaS (VM/VPC) │    └──────────────────────┘
+                              │  - Block Storage │
+                              │  - Load Balancer │
+                              │  - ObjectStorage │
+                              │  - IAM / SA      │
+                              │  - DNS           │
+                              │  - Databases     │
+                              │  - SKE (K8s)     │
+                              │  - Cost API v3   │
+                              └──────────────────┘
 ```
 
 ---
@@ -144,6 +145,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - Sanitizes and truncates upstream HTTP error bodies to a maximum of 500 characters, scrubbing reflected headers or internal tokens.
     - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
     - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
+- **MCP Server for AI Agents**: `POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) Streamable HTTP endpoint (stateless JSON-RPC 2.0) with read-only tools (`search_resources`, `get_resource`, `get_billing_summary`, `get_access_issues`) and agent skills (prompts: `resource-overview`, `billing-report`, `access-issues-report`) that query the same resource database as the UI. The endpoint is protected by the same OIDC authentication as `/resources/**` (see [MCP Client & IdP Setup Guide](docs/mcp.md), [ADR-0002](docs/adr/0002-mcp-streamable-http-server.md), and [backend/README.md](backend/README.md#mcp-server)).
 - **High-Performance Architecture & Flyway Migrations**:
   - **Single-Query Aggregations (`GROUPING SETS`)**: Aggregations across all four dimensions are consolidated into a single native SQL query using PostgreSQL `GROUPING SETS ((type), (region), (status), (project_id))` over a single filtered CTE, eliminating multiple database round-trips.
   - **Write Amplification & GIN Index Elimination**: `StackitResourceRepository.persistOrUpdate` performs diff detection on incoming resources to skip writes when fields have not changed, eliminating unnecessary `tsvector` regeneration and PostgreSQL GIN index churn. Batch persistence is supported via `persistOrUpdateAll`.
@@ -162,7 +164,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
   - **Read-Only API Architecture**: Resource mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled cloud scrapers.
 - **Opt-In OIDC Authentication (`Quarkus BFF`)**:
   - Single-IdP OpenID Connect authentication (`ApplicationType.HYBRID` with PKCE `S256`) supporting **Keycloak**, **Microsoft Entra ID**, **Amazon Cognito User Pools** (including AWS IAM Identity Center via SAML federation), and **Generic OIDC 1.0** providers via `STACKIT_AUTH_*` environment variables.
-  - Browser sessions use AES-GCM encrypted `HttpOnly` split cookies; programmatic API clients can pass `Authorization: Bearer <jwt>` directly to `/resources/**`.
+  - Browser sessions use AES-GCM encrypted `HttpOnly` split cookies; programmatic API clients can pass `Authorization: Bearer <jwt>` directly to `/resources/**` and the MCP endpoint `/mcp`.
   - See [Authentication Setup Guide](docs/authentication.md) and [ADR-0001](docs/adr/0001-oidc-bff-authentication.md).
 
 ---
@@ -176,7 +178,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: Support for STACKIT VM metadata service / instance profiles and SKE Workload Identity tokens, eliminating the need to generate, rotate, and mount static JSON key files.
 
 - **User Authentication & Role-Based Access Control (OIDC / SSO / RBAC)**:
-  - **OIDC Authentication (Implemented, Opt-In)**: Single-IdP OpenID Connect authentication (`STACKIT_AUTH_ENABLED=true`) protects the Angular dashboard and `/resources/**` endpoints (see [Authentication Setup Guide](docs/authentication.md)).
+  - **OIDC Authentication (Implemented, Opt-In)**: Single-IdP OpenID Connect authentication (`STACKIT_AUTH_ENABLED=true`) protects the Angular dashboard, the `/resources/**` REST endpoints, and the `/mcp` MCP endpoint (see [Authentication Setup Guide](docs/authentication.md)).
   - **Granular Role-Based Access Control (RBAC)** *(Planned)*: Role/group-based authorization to scope visibility (e.g. restricting billing summaries or specific STACKIT projects by user team).
 
 - **Expanded STACKIT Resource Coverage**:
@@ -597,14 +599,16 @@ All `STACKIT_AUTH_*` settings are optional when `STACKIT_AUTH_ENABLED=false` (de
 
 ---
 
-## REST API Endpoints
+## API Endpoints
 
 ### Authentication Endpoints (`/auth/*`)
-When `STACKIT_AUTH_ENABLED=true`, all `/resources/**` endpoints require an authenticated BFF session cookie or a valid `Authorization: Bearer <jwt>` header (returning JSON `401 Unauthorized` otherwise).
 
 - `GET /auth/me` — Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user, idleTimeoutSeconds }` so the SPA can inspect auth status, user identity, and inactivity timeout cleanly.
 - `GET /auth/login?returnTo=/` — Protected route that triggers the OIDC Authorization Code + PKCE (`S256`) flow when unauthenticated and redirects (`303`) to a validated relative `returnTo` path afterward.
 - `POST /auth/logout` — Terminates the local Quarkus OIDC cookie session (`OidcSession.logout()`) and returns `{ "logoutUrl": "..." }` pointing to the IdP end-session endpoint (or `/` when disabled/unavailable).
+
+### Resource Endpoints (`/resources/*`)
+When `STACKIT_AUTH_ENABLED=true`, all `/resources/**` and `/mcp` endpoints require an authenticated BFF session cookie or a valid `Authorization: Bearer <jwt>` header (returning JSON `401 Unauthorized` otherwise).
 
 - `GET /resources?q={query}`: Retrieves resources and exact aggregations matching the search query. Capped at a maximum of 100 resource items for performance, returning a complete aggregation envelope:
   ```json
@@ -670,6 +674,17 @@ When `STACKIT_AUTH_ENABLED=true`, all `/resources/**` endpoints require an authe
 - `GET /resources/{id}`: Retrieves details for a specific resource by UUID.
 - `GET /resources/billing-summary`: Returns cached current-month expenses grouped by project and organization in EUR, populated by the scheduled `BillingResourceScraper`.
 - `GET /resources/access-issues`: Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
+
+### MCP Endpoint (`POST /mcp`)
+Stateless [Model Context Protocol](https://modelcontextprotocol.io) Streamable HTTP endpoint (JSON-RPC 2.0) for AI agents — read-only tools (`search_resources`, `get_resource`, `get_billing_summary`, `get_access_issues`) and skills (`resource-overview`, `billing-report`, `access-issues-report`) backed by the same `StackitResourceService` as `/resources/**`. Protected by the same OIDC authentication as `/resources/**`; unauthenticated `401`s carry a RFC 9728 `WWW-Authenticate: Bearer resource_metadata="..."` header. See [MCP Client & IdP Setup Guide](docs/mcp.md) and [ADR-0002](docs/adr/0002-mcp-streamable-http-server.md).
+
+- `POST /mcp`: MCP Streamable HTTP transport — requests get a JSON `200` response, notifications get `202`, batches supported; `GET /mcp` returns `405` (no server-initiated SSE).
+
+### OAuth 2.0 Protected Resource Metadata (RFC 9728)
+Unauthenticated discovery endpoints so MCP clients can sign in via browser redirect + PKCE. They return `404` when `STACKIT_AUTH_ENABLED=false`, otherwise `200` JSON metadata (`resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`). Proxied to the backend like `/resources`.
+
+- `GET /.well-known/oauth-protected-resource`: Protected resource metadata for the whole application.
+- `GET /.well-known/oauth-protected-resource/mcp`: Protected resource metadata for the `/mcp` MCP endpoint (referenced by the `WWW-Authenticate` header on `/mcp` `401`s).
 
 ---
 

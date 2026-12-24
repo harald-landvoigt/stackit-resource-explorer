@@ -2,7 +2,7 @@
 
 STACKIT Resource Explorer supports optional **OpenID Connect (OIDC)** authentication using a Quarkus Backend-for-Frontend (`ApplicationType.HYBRID` + PKCE `S256`) architecture (see [ADR-0001](adr/0001-oidc-bff-authentication.md)).
 
-- **Disabled by default**: Set `STACKIT_AUTH_ENABLED=true` to require sign-in across the Angular dashboard and `/resources/**` REST endpoints.
+- **Disabled by default**: Set `STACKIT_AUTH_ENABLED=true` to require sign-in across the Angular dashboard, the `/resources/**` REST endpoints, and the `/mcp` MCP endpoint (the MCP server exposes the same stored resource data to AI agents, so it is protected identically).
 - **Single IdP per deployment**: Configure one active provider via environment variables using built-in presets (`keycloak`, `entra`, `cognito`, `generic`).
 - **Authentication-only scope**: Any authenticated user has full read access to discovered resources, billing summaries, and access issues (role-based access control remains on the roadmap).
 
@@ -150,6 +150,34 @@ curl -H "Authorization: Bearer $ACCESS_TOKEN" https://<your-host>/resources
 
 ---
 
+## MCP Client Sign-In via OAuth 2.1 Discovery (RFC 9728)
+
+When `STACKIT_AUTH_ENABLED=true`, the MCP endpoint advertises itself as an OAuth 2.0 Protected Resource ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)) so MCP clients (Antigravity, Claude Code, VS Code, Cursor, ...) can sign in automatically via **browser redirect + PKCE** instead of requiring manually copied, short-lived Bearer JWTs. See [docs/mcp.md](mcp.md) for the full MCP client & IdP setup guide (tools, skills, client configuration examples):
+
+- Unauthenticated requests to `/mcp` return `401` with an additional header (responses for `/resources/**` are unchanged):
+
+  ```http
+  WWW-Authenticate: Bearer resource_metadata="https://<your-host>/.well-known/oauth-protected-resource/mcp"
+  ```
+
+- `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/mcp` are **unauthenticated** (proxied to the backend by `docker/nginx.conf` and `frontend/proxy.conf.json`). They return `404` when `STACKIT_AUTH_ENABLED=false`, otherwise `200` JSON:
+
+  ```json
+  {
+    "resource": "https://<your-host>/mcp",
+    "authorization_servers": ["https://sso.example.com/realms/<your-realm>"],
+    "scopes_supported": ["openid", "profile", "email"],
+    "bearer_methods_supported": ["header"]
+  }
+  ```
+
+  - `resource` is derived from the public base URL (`STACKIT_AUTH_PUBLIC_URL`, or `X-Forwarded-Host` / `X-Forwarded-Proto` behind the reverse proxy) plus the path suffix (`/mcp` for the suffixed endpoint).
+  - `authorization_servers` prefers the browser-reachable `issuer` from the IdP's OIDC discovery metadata — e.g. `http://localhost:8180/...` in local Docker Compose instead of the internal `http://keycloak:8180/...` — and falls back to `STACKIT_AUTH_ISSUER_URL`.
+
+**IdP requirements for MCP clients**: the IdP must support **PKCE (`S256`)** on the Authorization Code Flow (enforced via `STACKIT_AUTH_PKCE_REQUIRED=true`) and should support **Dynamic Client Registration (RFC 7591)** so MCP clients can register themselves automatically at sign-in. If the IdP has no DCR endpoint, pre-register a **public client** (no client secret, PKCE required) per MCP client with a loopback redirect URI such as `http://localhost:<port>/callback`.
+
+---
+
 ## Diagnostics & Observability
 
 When `STACKIT_AUTH_ENABLED=true`, the backend emits structured, secret-safe OIDC diagnostics to help troubleshoot IdP connectivity:
@@ -165,5 +193,6 @@ When `STACKIT_AUTH_ENABLED=true`, the backend emits structured, secret-safe OIDC
 - **Persistent Session Secret**: Always configure `STACKIT_AUTH_SESSION_SECRET` (`>= 32` random characters). Without it, Quarkus generates an ephemeral key on startup, invalidating user sessions on container restarts or across multiple backend replicas.
 - **Idle Session Timeout**: Adjust `STACKIT_AUTH_IDLE_TIMEOUT_SECONDS` (default `1800` seconds / 30 minutes; set `0` to disable client-side inactivity auto-logout) to align with your organization's session policy.
 - **Proxy Headers**: Ensure your external proxy preserves `Host`, `X-Forwarded-Proto`, and `X-Forwarded-Host` (or set `STACKIT_AUTH_PUBLIC_URL=https://<your-host>`).
-- **Large Token Headers**: [docker/nginx.conf](../docker/nginx.conf) configures `proxy_buffer_size 16k` and `proxy_buffers 4 32k` for `/auth` and `/resources`; match these buffer sizes on any upstream ingress controller.
+- **Large Token Headers**: [docker/nginx.conf](../docker/nginx.conf) configures `proxy_buffer_size 16k` and `proxy_buffers 4 32k` for `/auth`, `/resources`, and `/mcp`; match these buffer sizes on any upstream ingress controller.
+- **MCP & Discovery Endpoints**: Ensure your external proxy forwards **`POST /mcp`** and **`GET /.well-known/oauth-protected-resource`** (and the `/mcp`-suffixed variant) to the backend alongside `/auth` and `/resources` — `docker/nginx.conf` and `frontend/proxy.conf.json` already do this. These paths must also be covered by the large-header buffer sizing above, because MCP `initialize`/tool-result payloads and `WWW-Authenticate` headers can be sizable.
 - **Security Posture**: Review [SECURITY.md](../SECURITY.md) for overall hardening guidance.
