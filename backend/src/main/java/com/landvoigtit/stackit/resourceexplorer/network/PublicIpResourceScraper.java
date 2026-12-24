@@ -1,6 +1,5 @@
 package com.landvoigtit.stackit.resourceexplorer.network;
 
-import cloud.stackit.sdk.core.exception.ApiException;
 import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
 import cloud.stackit.sdk.iaas.v2api.model.PublicIp;
 import cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse;
@@ -17,8 +16,11 @@ import jakarta.inject.Inject;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
@@ -84,9 +86,9 @@ public class PublicIpResourceScraper {
 
     private static class ScrapeContext {
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg;
-        String permissionDeniedRegion;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
     }
 
     private boolean scrapeProjectPublicIps(final Project project, final List<String> currentResourceIds) {
@@ -157,6 +159,7 @@ public class PublicIpResourceScraper {
             final ScrapeContext context) {
         final String projectIdStr = project.getProjectId().toString();
         try {
+            context.accessibleRegions.add(region);
             final PublicIpListResponse response = iaasApi.listPublicIPs(project.getProjectId(), region, null);
             if (response == null || response.getItems() == null) {
                 return;
@@ -215,25 +218,18 @@ public class PublicIpResourceScraper {
             final Exception e,
             final ScrapeContext context) {
         final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
-        if (StackitConstants.isServiceDisabled(e) || isNotFoundOrNotEnabled(e, e.getMessage())) {
-            log.debug("Public IPs not enabled or not found for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+        context.accessibleRegions.remove(region);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("Public IPs not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            context.disabledRegions.add(region);
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied accessing Public IPs for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-            context.permissionDenied = true;
-            context.permissionDeniedMsg = cleanedMsg;
-            context.permissionDeniedRegion = region;
             context.allRegionsSucceeded = false;
+            context.deniedRegions.put(region, cleanedMsg);
         } else {
             log.warn("Failed to scrape Public IPs for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
             context.allRegionsSucceeded = false;
         }
-    }
-
-    private boolean isNotFoundOrNotEnabled(final Exception e, final String msg) {
-        if (e instanceof ApiException apiEx && apiEx.getCode() == 404) {
-            return true;
-        }
-        return msg.contains("404") || msg.contains("not_found");
     }
 
     private void recordAccessResult(
@@ -243,22 +239,29 @@ public class PublicIpResourceScraper {
         if (accessIssueRegistry == null) {
             return;
         }
-        if (context.permissionDenied) {
-            accessIssueRegistry.recordFailure(
-                    projectIdStr,
-                    projectName,
-                    StackitConstants.RESOURCE_TYPE_PUBLIC_IP,
-                    context.permissionDeniedRegion,
-                    403,
-                    context.permissionDeniedMsg
-            );
-        } else if (context.allRegionsSucceeded) {
+        for (final String region : context.accessibleRegions) {
             accessIssueRegistry.recordSuccess(
                     projectIdStr,
                     projectName,
                     StackitConstants.RESOURCE_TYPE_PUBLIC_IP,
-                    null
+                    region
             );
         }
+        for (final String region : context.disabledRegions) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_PUBLIC_IP,
+                    region
+            );
+        }
+        context.deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                projectIdStr,
+                projectName,
+                StackitConstants.RESOURCE_TYPE_PUBLIC_IP,
+                region,
+                403,
+                msg
+        ));
     }
 }

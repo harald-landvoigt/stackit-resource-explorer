@@ -226,7 +226,7 @@ public class DnsResourceScraperTest {
         when(discoveryMock.discoverProjects()).thenReturn(List.of(project));
 
         when(dnsApiMock.listZones(anyString()))
-                .thenThrow(new IOException("HTTP 404: Service not enabled for this project"));
+                .thenThrow(new IOException("HTTP 403: Service not enabled for this project"));
 
         final DnsResourceScraper unitScraper = new DnsResourceScraper();
         unitScraper.dnsApiClient = dnsApiMock;
@@ -237,7 +237,8 @@ public class DnsResourceScraperTest {
         unitScraper.scrape();
 
         verify(registryMock, never()).recordFailure(anyString(), anyString(), anyString(), any(), anyInt(), anyString());
-        verify(registryMock, times(1)).recordSuccess(
+        verify(registryMock, never()).recordSuccess(anyString(), anyString(), anyString(), any());
+        verify(registryMock, times(1)).recordServiceNotEnabled(
                 eq("12345678-1234-1234-1234-123456789012"),
                 eq("Disabled DNS Project"),
                 eq(StackitConstants.RESOURCE_TYPE_DNS_ZONE),

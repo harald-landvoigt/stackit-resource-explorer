@@ -279,7 +279,7 @@ export interface SkeClusterResourceData {
   [key: string]: any;
 }
 
-export type AccessStatus = 'ACCESSIBLE' | 'ACCESS_DENIED' | 'NOT_CHECKED';
+export type AccessStatus = 'ACCESSIBLE' | 'ACCESS_DENIED' | 'SERVICE_NOT_ENABLED' | 'NOT_CHECKED';
 
 export interface AccessIssueRecord {
   projectId: string;
@@ -296,6 +296,8 @@ export interface ProjectAccessMatrixRow {
   projectId: string;
   projectName: string;
   statuses: Record<string, AccessStatus>;
+  /** Per-region breakdown per resource type (region → status); distinguishes project/region. */
+  regionStatuses?: Record<string, Record<string, AccessStatus>>;
   hasAccessIssues: boolean;
 }
 

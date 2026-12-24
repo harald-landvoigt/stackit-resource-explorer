@@ -16,7 +16,10 @@ import lombok.extern.slf4j.Slf4j;
 import io.quarkus.scheduler.Scheduled;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -92,12 +95,13 @@ public class NetworkResourceScraper {
         final String projectName = project.getName();
         final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg = null;
-        String permissionDeniedRegion = null;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
 
         for (final String region : regions) {
             try {
+                accessibleRegions.add(region);
                 for (final LoadBalancer lb : listAllLoadBalancers(projectIdStr, region)) {
                     final NetworkResourceDto dto = NetworkResourceMapper.mapToDto(lb);
                     if (dto.getRegion() == null || dto.getRegion().isBlank()) {
@@ -114,14 +118,14 @@ public class NetworkResourceScraper {
                 }
             } catch (final Exception e) {
                 final String msg = e.getMessage() != null ? e.getMessage() : "";
+                accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("ALB not enabled for project {} in region {}: {}", projectIdStr, region, msg);
+                    disabledRegions.add(region);
                 } else if (StackitConstants.isPermissionIssue(msg)) {
                     log.warn("Permission denied accessing ALB resources for project {} in region {}: {}", projectIdStr, region, msg);
-                    permissionDenied = true;
-                    permissionDeniedMsg = msg;
-                    permissionDeniedRegion = region;
                     allRegionsSucceeded = false;
+                    deniedRegions.put(region, StackitConstants.cleanErrorMessage(e));
                 } else {
                     log.warn("Failed to scrape ALB resources for project {} in region {}: {}", projectIdStr, region, e.getMessage());
                     allRegionsSucceeded = false;
@@ -130,11 +134,14 @@ public class NetworkResourceScraper {
         }
 
         if (accessIssueRegistry != null) {
-            if (permissionDenied) {
-                accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, permissionDeniedRegion, 403, permissionDeniedMsg);
-            } else if (allRegionsSucceeded) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, null);
+            for (final String region : accessibleRegions) {
+                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, region);
             }
+            for (final String region : disabledRegions) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, region);
+            }
+            deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                    projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK, region, 403, msg));
         }
 
         return allRegionsSucceeded;

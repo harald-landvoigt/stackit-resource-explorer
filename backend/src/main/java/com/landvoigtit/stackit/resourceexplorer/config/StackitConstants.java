@@ -333,10 +333,13 @@ public final class StackitConstants {
     }
 
     /**
-     * Checks if an error message indicates that a service is not enabled / disabled in a project or region.
+     * Checks if an error message explicitly indicates that a service is not enabled / disabled in a project or region.
+     * Only explicit "Service not enabled" / "not enabled" phrasing (as returned with HTTP 403) counts.
+     * Generic 404 "not found" / "project.not_found" responses do NOT count: SDK list calls can raise a 404
+     * ApiException for reasons other than "service not enabled", so they must not be misclassified as disabled.
      *
      * @param msg the error message
-     * @return true if the message indicates a disabled/inactive service
+     * @return true if the message explicitly indicates a disabled/inactive service
      */
     public static boolean isServiceDisabled(final String msg) {
         if (msg == null || msg.isBlank()) {
@@ -345,20 +348,32 @@ public final class StackitConstants {
         final String lower = msg.toLowerCase();
         return lower.contains("service not enabled")
                 || lower.contains("servicenotenabled")
-                || lower.contains("not enabled")
-                || lower.contains("project.not_found")
-                || lower.contains("404")
-                || lower.contains("not found");
+                || lower.contains("not enabled");
     }
 
     /**
      * Checks if a Throwable indicates that a service is not enabled / disabled in a project or region.
+     * Distinguishes REST-API HTTP 403 "Service not enabled" from SDK 404 ApiExceptions: an SDK 404 is
+     * never treated as "service not enabled", because SDK list calls can 404 for other reasons.
      *
      * @param t the throwable
      * @return true if the throwable indicates a disabled/inactive service
      */
     public static boolean isServiceDisabled(final Throwable t) {
         if (t == null) {
+            return false;
+        }
+        if (t instanceof cloud.stackit.sdk.core.exception.ApiException apiEx) {
+            // SDK 404 is not a "service not enabled" signal (REST returns 403 with "Service not enabled")
+            if (apiEx.getCode() == 404) {
+                return false;
+            }
+            if (isServiceDisabled(apiEx.getResponseBody()) || isServiceDisabled(apiEx.getMessage())) {
+                return true;
+            }
+            if (apiEx.getCause() != null && apiEx.getCause() != apiEx) {
+                return isServiceDisabled(apiEx.getCause());
+            }
             return false;
         }
         if (isServiceDisabled(t.getMessage())) {
