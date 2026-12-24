@@ -14,8 +14,9 @@ import jakarta.ws.rs.ext.Provider;
 import java.util.Map;
 
 /**
- * Protects {@code /resources/**} endpoints when OIDC authentication is enabled,
- * returning JSON {@code 401 Unauthorized} for unauthenticated requests.
+ * Protects {@code /resources/**} and {@code /mcp/**} endpoints when OIDC authentication is enabled,
+ * returning JSON {@code 401 Unauthorized} for unauthenticated requests. The MCP endpoint
+ * exposes the same stored resource data as the REST endpoint, so it requires the same authentication.
  */
 @Provider
 @PreMatching
@@ -53,6 +54,7 @@ public class AuthRequestFilter implements ContainerRequestFilter {
             return false;
         }
         final String normalized = rawPath.startsWith("/") ? rawPath.substring(1) : rawPath;
-        return "resources".equals(normalized) || normalized.startsWith("resources/");
+        return "resources".equals(normalized) || normalized.startsWith("resources/")
+                || "mcp".equals(normalized) || normalized.startsWith("mcp/");
     }
 }

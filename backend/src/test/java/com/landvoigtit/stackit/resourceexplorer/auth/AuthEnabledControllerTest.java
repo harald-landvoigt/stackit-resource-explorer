@@ -4,8 +4,10 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.test.oidc.server.OidcWiremockTestResource;
 import io.quarkus.test.security.TestSecurity;
+import io.restassured.http.ContentType;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Set;
 
 import static io.restassured.RestAssured.given;
@@ -30,6 +32,20 @@ public class AuthEnabledControllerTest {
                 .statusCode(401)
                 .body("error", is("Authentication required"));
         }
+    }
+
+    @Test
+    public void testUnauthenticatedMcpEndpointReturns401JsonWithoutRedirect() {
+        given()
+            .redirects().follow(false)
+            .contentType(ContentType.JSON)
+            .header("Accept", "application/json, text/event-stream")
+            .body(Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/list"))
+            .when()
+            .post("/mcp")
+            .then()
+            .statusCode(401)
+            .body("error", is("Authentication required"));
     }
 
     @Test
@@ -90,6 +106,16 @@ public class AuthEnabledControllerTest {
             .statusCode(200);
 
         given()
+            .contentType(ContentType.JSON)
+            .header("Accept", "application/json, text/event-stream")
+            .body(Map.of("jsonrpc", "2.0", "id", 2, "method", "tools/list"))
+            .when()
+            .post("/mcp")
+            .then()
+            .statusCode(200)
+            .body("result.tools.size()", org.hamcrest.Matchers.greaterThanOrEqualTo(1));
+
+        given()
             .redirects().follow(false)
             .when()
             .queryParam("returnTo", "/resources")
@@ -134,5 +160,16 @@ public class AuthEnabledControllerTest {
             .statusCode(200)
             .body("authenticated", is(true))
             .body("user.displayName", containsString("bob"));
+
+        given()
+            .auth().oauth2(bearerToken)
+            .contentType(ContentType.JSON)
+            .header("Accept", "application/json")
+            .body(Map.of("jsonrpc", "2.0", "id", 3, "method", "ping"))
+            .when()
+            .post("/mcp")
+            .then()
+            .statusCode(200)
+            .body("result", notNullValue());
     }
 }

@@ -2,7 +2,7 @@
 
 STACKIT Resource Explorer supports optional **OpenID Connect (OIDC)** authentication using a Quarkus Backend-for-Frontend (`ApplicationType.HYBRID` + PKCE `S256`) architecture (see [ADR-0001](adr/0001-oidc-bff-authentication.md)).
 
-- **Disabled by default**: Set `STACKIT_AUTH_ENABLED=true` to require sign-in across the Angular dashboard and `/resources/**` REST endpoints.
+- **Disabled by default**: Set `STACKIT_AUTH_ENABLED=true` to require sign-in across the Angular dashboard, the `/resources/**` REST endpoints, and the `/mcp` MCP endpoint (the MCP server exposes the same stored resource data to AI agents, so it is protected identically).
 - **Single IdP per deployment**: Configure one active provider via environment variables using built-in presets (`keycloak`, `entra`, `cognito`, `generic`).
 - **Authentication-only scope**: Any authenticated user has full read access to discovered resources, billing summaries, and access issues (role-based access control remains on the roadmap).
 

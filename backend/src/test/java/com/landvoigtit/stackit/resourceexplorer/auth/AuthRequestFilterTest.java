@@ -39,7 +39,7 @@ public class AuthRequestFilterTest {
         when(anonymous.isAnonymous()).thenReturn(true);
         final AuthRequestFilter filter = new AuthRequestFilter(authConfig(true), anonymous);
 
-        for (final String path : new String[]{"resources", "/resources", "/resources/billing-summary", "/resources/access-issues", "/resources/123"}) {
+        for (final String path : new String[]{"resources", "/resources", "/resources/billing-summary", "/resources/access-issues", "/resources/123", "mcp", "/mcp", "/mcp/"}) {
             final ContainerRequestContext ctx = mockContext(path);
             filter.filter(ctx);
             final ArgumentCaptor<Response> captor = ArgumentCaptor.forClass(Response.class);

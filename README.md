@@ -38,7 +38,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
                           │  Angular Web Application  │
                           │   (Port 8081 via Nginx)   │
                           └─────────────┬─────────────┘
-                                        │ /resources
+                                        │ /resources · /mcp
                                         ▼
                           ┌───────────────────────────┐
                           │   Quarkus Backend (JVM)   │
@@ -143,6 +143,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
     - Automatically monitors and records scraper permission results (`ACCESSIBLE`, `ACCESS_DENIED`, `NOT_CHECKED`) across all discovered projects and services (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`) in a thread-safe registry.
     - Sanitizes and truncates upstream HTTP error bodies to a maximum of 500 characters, scrubbing reflected headers or internal tokens.
     - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
+  - **MCP Server for AI Agents**: `POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) Streamable HTTP endpoint (stateless JSON-RPC 2.0) with read-only tools (`search_resources`, `get_resource`, `get_billing_summary`, `get_access_issues`) and agent skills (prompts: `resource-overview`, `billing-report`, `access-issues-report`) that query the same resource database as the UI. The endpoint is protected by the same OIDC authentication as `/resources/**` (see [backend/README.md](backend/README.md#mcp-server)).
     - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, ⚪ `N/A`), and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
 - **High-Performance Architecture & Flyway Migrations**:
   - **Single-Query Aggregations (`GROUPING SETS`)**: Aggregations across all four dimensions are consolidated into a single native SQL query using PostgreSQL `GROUPING SETS ((type), (region), (status), (project_id))` over a single filtered CTE, eliminating multiple database round-trips.
@@ -162,7 +163,7 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
   - **Read-Only API Architecture**: Resource mutation endpoints (e.g. `POST /resources`) are eliminated; data ingestion is performed exclusively through internal scheduled cloud scrapers.
 - **Opt-In OIDC Authentication (`Quarkus BFF`)**:
   - Single-IdP OpenID Connect authentication (`ApplicationType.HYBRID` with PKCE `S256`) supporting **Keycloak**, **Microsoft Entra ID**, **Amazon Cognito User Pools** (including AWS IAM Identity Center via SAML federation), and **Generic OIDC 1.0** providers via `STACKIT_AUTH_*` environment variables.
-  - Browser sessions use AES-GCM encrypted `HttpOnly` split cookies; programmatic API clients can pass `Authorization: Bearer <jwt>` directly to `/resources/**`.
+  - Browser sessions use AES-GCM encrypted `HttpOnly` split cookies; programmatic API clients can pass `Authorization: Bearer <jwt>` directly to `/resources/**` and the MCP endpoint `/mcp`.
   - See [Authentication Setup Guide](docs/authentication.md) and [ADR-0001](docs/adr/0001-oidc-bff-authentication.md).
 
 ---
@@ -176,7 +177,7 @@ While the Resource Explorer provides robust automated discovery and real-time se
   - *Planned*: Support for STACKIT VM metadata service / instance profiles and SKE Workload Identity tokens, eliminating the need to generate, rotate, and mount static JSON key files.
 
 - **User Authentication & Role-Based Access Control (OIDC / SSO / RBAC)**:
-  - **OIDC Authentication (Implemented, Opt-In)**: Single-IdP OpenID Connect authentication (`STACKIT_AUTH_ENABLED=true`) protects the Angular dashboard and `/resources/**` endpoints (see [Authentication Setup Guide](docs/authentication.md)).
+  - **OIDC Authentication (Implemented, Opt-In)**: Single-IdP OpenID Connect authentication (`STACKIT_AUTH_ENABLED=true`) protects the Angular dashboard, the `/resources/**` REST endpoints, and the `/mcp` MCP endpoint (see [Authentication Setup Guide](docs/authentication.md)).
   - **Granular Role-Based Access Control (RBAC)** *(Planned)*: Role/group-based authorization to scope visibility (e.g. restricting billing summaries or specific STACKIT projects by user team).
 
 - **Expanded STACKIT Resource Coverage**:

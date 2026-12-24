@@ -331,11 +331,37 @@ Returns cached current-month expenditure aggregated per project and organization
 Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
 
 ### Authentication Endpoints (`/auth/*`)
-When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources` and `/resources/**` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`).
+When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources`, `/resources/**`, and `/mcp` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`).
 
 - **`GET /auth/me`**: Always returns HTTP `200` with `{ authEnabled, authenticated, providerName, user, idleTimeoutSeconds }`.
 - **`GET /auth/login?returnTo=/`**: Requires authentication via `AuthHttpSecurityPolicy` (initiating the IdP OIDC redirect when anonymous) and redirects (`303`) to a validated relative `returnTo` path.
 - **`POST /auth/logout`**: Clears the local `OidcSession` and returns `{ "logoutUrl": "..." }` for RP-initiated or Cognito Hosted UI logout.
+
+## MCP Server
+
+`POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) **Streamable HTTP** endpoint (stateless JSON-RPC 2.0, implemented in the `mcp` package) so AI agents can query the resource data stored in the database — the same data served to the UI by `/resources/**`.
+
+- **Transport**: `POST /mcp` with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. Requests receive a JSON response (`200`), notifications receive `202` with no body, batches (JSON arrays) are supported. `GET /mcp` (server-initiated SSE stream) is not supported and returns `405`. Protocol versions `2024-11-05`, `2025-03-26`, and `2025-06-18` are accepted (`initialize` negotiates).
+- **Tools** (read-only, backed by `StackitResourceService`):
+  - `search_resources` (`q` optional, max 256 chars) — full-text search returning up to 100 resources plus type/region/status/project aggregations.
+  - `get_resource` (`id` required, UUID) — single resource including tags and detail data.
+  - `get_billing_summary` — per project/organization billing summary.
+  - `get_access_issues` — consolidated access-issues audit report.
+- **Skills** (MCP prompts): `resource-overview`, `billing-report`, `access-issues-report` — reusable prompt templates that instruct the agent which tool to call.
+- **Authentication**: identical to the REST endpoint for the UI — when `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` protects `/mcp` and returns JSON `401` for unauthenticated requests; cookie BFF sessions and `Authorization: Bearer <jwt>` are both accepted. Nginx proxies `/mcp` to the backend exactly like `/resources`.
+
+Example session:
+
+```bash
+# initialize
+curl -s -X POST http://localhost:8080/mcp -H 'Content-Type: application/json'   -H 'Accept: application/json, text/event-stream'   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agent","version":"1.0"}}}'
+
+# list tools
+curl -s -X POST http://localhost:8080/mcp -H 'Content-Type: application/json'   -H 'Accept: application/json' -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+
+# call a tool
+curl -s -X POST http://localhost:8080/mcp -H 'Content-Type: application/json'   -H 'Accept: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_resources","arguments":{"q":"unattached vmdisks"}}}'
+```
 
 ---
 
