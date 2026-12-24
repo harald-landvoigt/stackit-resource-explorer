@@ -5,6 +5,7 @@ This directory records key architectural decisions for **STACKIT Resource Explor
 | ID | Title | Status | Date |
 | :--- | :--- | :--- | :--- |
 | [ADR-0001](0001-oidc-bff-authentication.md) | OIDC Authentication via Quarkus BFF (Hybrid Mode) | Accepted | 2026-12-08 |
+| [ADR-0002](0002-mcp-streamable-http-server.md) | MCP Server: Stateless Streamable HTTP (JSON-RPC 2.0) on `POST /mcp` | Accepted | 2026-12-24 |
 
 ---
 

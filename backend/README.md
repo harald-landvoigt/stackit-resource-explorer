@@ -342,7 +342,7 @@ Unauthenticated discovery endpoints for MCP clients (Antigravity, Claude Code, V
 
 ## MCP Server
 
-`POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) **Streamable HTTP** endpoint (stateless JSON-RPC 2.0, implemented in the `mcp` package) so AI agents can query the resource data stored in the database — the same data served to the UI by `/resources/**`.
+`POST /mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) **Streamable HTTP** endpoint (stateless JSON-RPC 2.0, implemented in the `mcp` package) so AI agents can query the resource data stored in the database — the same data served to the UI by `/resources/**`. See [docs/mcp.md](../docs/mcp.md) for the MCP client & IdP setup guide and [ADR-0002](../docs/adr/0002-mcp-streamable-http-server.md) for the architecture decision.
 
 - **Transport**: `POST /mcp` with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. Requests receive a JSON response (`200`), notifications receive `202` with no body, batches (JSON arrays) are supported. `GET /mcp` (server-initiated SSE stream) is not supported and returns `405`. Protocol versions `2024-11-05`, `2025-03-26`, and `2025-06-18` are accepted (`initialize` negotiates).
 - **Tools** (read-only, backed by `StackitResourceService`):
