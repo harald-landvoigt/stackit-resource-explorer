@@ -1,6 +1,5 @@
 package com.landvoigtit.stackit.resourceexplorer.network;
 
-import cloud.stackit.sdk.core.exception.ApiException;
 import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
 import cloud.stackit.sdk.iaas.v2api.model.PublicIp;
 import cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse;
@@ -217,8 +216,8 @@ public class PublicIpResourceScraper {
             final Exception e,
             final ScrapeContext context) {
         final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
-        if (StackitConstants.isServiceDisabled(e) || isNotFoundOrNotEnabled(e, e.getMessage())) {
-            log.debug("Public IPs not enabled or not found for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("Public IPs not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
             context.serviceNotEnabled = true;
             context.serviceNotEnabledRegion = region;
         } else if (StackitConstants.isPermissionIssue(e)) {
@@ -231,13 +230,6 @@ public class PublicIpResourceScraper {
             log.warn("Failed to scrape Public IPs for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
             context.allRegionsSucceeded = false;
         }
-    }
-
-    private boolean isNotFoundOrNotEnabled(final Exception e, final String msg) {
-        if (e instanceof ApiException apiEx && apiEx.getCode() == 404) {
-            return true;
-        }
-        return msg.contains("404") || msg.contains("not_found");
     }
 
     private void recordAccessResult(

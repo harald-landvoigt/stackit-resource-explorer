@@ -130,7 +130,7 @@ public class SkeResourceScraperTest {
                 Map.of("name", "live-eu01", "status", Map.of("aggregated", "STATE_HEALTHY"))
         ));
         when(apiClientMock.listClusters(projId, "eu02"))
-                .thenThrow(new IOException("HTTP 404: Service not enabled for region eu02"));
+                .thenThrow(new IOException("HTTP 403: Service not enabled for region eu02"));
 
         scraper.scrape();
 

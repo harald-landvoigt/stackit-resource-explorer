@@ -226,7 +226,7 @@ public class DnsResourceScraperTest {
         when(discoveryMock.discoverProjects()).thenReturn(List.of(project));
 
         when(dnsApiMock.listZones(anyString()))
-                .thenThrow(new IOException("HTTP 404: Service not enabled for this project"));
+                .thenThrow(new IOException("HTTP 403: Service not enabled for this project"));
 
         final DnsResourceScraper unitScraper = new DnsResourceScraper();
         unitScraper.dnsApiClient = dnsApiMock;

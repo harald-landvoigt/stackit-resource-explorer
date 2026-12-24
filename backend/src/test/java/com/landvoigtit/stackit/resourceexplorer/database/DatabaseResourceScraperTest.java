@@ -97,7 +97,7 @@ public class DatabaseResourceScraperTest {
         when(discoveryMock.discoverProjects()).thenReturn(List.of(project));
 
         when(apiClientMock.listInstances(anyString(), anyString(), anyString()))
-                .thenThrow(new IOException("HTTP 404: Service not enabled for this project"));
+                .thenThrow(new IOException("HTTP 403: Service not enabled for this project"));
 
         scraper.scrape();
 

@@ -292,8 +292,8 @@ public class DnsResourceScraper {
             final Exception e,
             final ScrapeContext context) {
         final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
-        if (StackitConstants.isServiceDisabled(e) || isNotFoundOrNotEnabled(e, cleanedMsg)) {
-            log.debug("DNS service not enabled or not found for project {}: {}", projectIdStr, cleanedMsg);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("DNS service not enabled for project {}: {}", projectIdStr, cleanedMsg);
             context.succeeded = true;
             context.serviceNotEnabled = true;
         } else if (StackitConstants.isPermissionIssue(cleanedMsg)) {
@@ -308,11 +308,6 @@ public class DnsResourceScraper {
             context.permissionDeniedMsg = cleanedMsg;
             context.statusCode = 500;
         }
-    }
-
-    private boolean isNotFoundOrNotEnabled(final Exception e, final String msg) {
-        final String lower = msg.toLowerCase();
-        return lower.contains("404") || lower.contains("not_found") || lower.contains("not enabled");
     }
 
     private void recordAccessResult(

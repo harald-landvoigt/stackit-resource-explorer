@@ -69,7 +69,7 @@ public class NetworkVpcResourceScraperUnitTest {
 
     @Test
     public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
-        final ApiException disabledException = new ApiException(404, "404 Not Found");
+        final ApiException disabledException = new ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}");
         when(iaasApi.listNetworks(eq(PROJECT_ID), any()))
                 .thenThrow(disabledException);
 
@@ -78,6 +78,19 @@ public class NetworkVpcResourceScraperUnitTest {
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
         verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
         verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK_VPC), eq("eu01"));
+    }
+
+    @Test
+    public void testSdk404NotFoundIsNotServiceNotEnabled() throws Exception {
+        final ApiException notFoundException = new ApiException(404, "404 Not Found");
+        when(iaasApi.listNetworks(eq(PROJECT_ID), any()))
+                .thenThrow(notFoundException);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
     }
 
     @Test
