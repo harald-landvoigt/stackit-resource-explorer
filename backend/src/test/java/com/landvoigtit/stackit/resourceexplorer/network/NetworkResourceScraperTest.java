@@ -113,7 +113,7 @@ public class NetworkResourceScraperTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK), isNull());
+        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK), eq("eu01"));
         verify(repository, atLeastOnce()).persistOrUpdate(any());
     }
 

@@ -8,7 +8,7 @@ import { of, throwError } from 'rxjs';
 import { provideHttpClient, HttpErrorResponse } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { StackitResource } from './models/resource.model';
+import { StackitResource, ProjectAccessMatrixRow } from './models/resource.model';
 import { vi } from 'vitest';
 
 describe('App', () => {
@@ -1318,6 +1318,9 @@ describe('App', () => {
             ske: 'SERVICE_NOT_ENABLED',
             billing: 'ACCESSIBLE'
           },
+          regionStatuses: {
+            ske: { eu01: 'SERVICE_NOT_ENABLED', eu02: 'SERVICE_NOT_ENABLED' }
+          },
           hasAccessIssues: false
         }
       ],
@@ -1445,6 +1448,40 @@ describe('App', () => {
       expect(disabledBadges.length).toBe(1); // ske
       expect(disabledBadges[0].textContent?.trim()).toBe('DISABLED');
       expect(rows[1].querySelectorAll('.status-accessible').length).toBe(9);
+
+      // Row 2 shows the per-region breakdown chips for the disabled ske cell
+      const regionChips = rows[1].querySelectorAll('.matrix-region-chip');
+      expect(regionChips.length).toBe(2);
+      expect(regionChips[0].textContent?.trim()).toBe('eu01: DISABLED');
+      expect(regionChips[1].textContent?.trim()).toBe('eu02: DISABLED');
+      expect(disabledBadges[0].getAttribute('title')).toContain('eu01: SERVICE_NOT_ENABLED');
+      expect(disabledBadges[0].getAttribute('title')).toContain('eu02: SERVICE_NOT_ENABLED');
+    });
+
+    it('should distinguish project/region: accessible cell with a region disabled shows OK badge plus region chip', () => {
+      const fixture = TestBed.createComponent(App);
+      const app = fixture.componentInstance;
+      const row: ProjectAccessMatrixRow = {
+        projectId: 'proj-x',
+        projectName: 'Mixed Project',
+        statuses: { ske: 'ACCESSIBLE' },
+        regionStatuses: { ske: { eu01: 'ACCESSIBLE', eu02: 'SERVICE_NOT_ENABLED' } },
+        hasAccessIssues: false
+      };
+
+      expect(app.getMatrixStatus(row, 'ske')).toBe('ACCESSIBLE');
+      expect(app.matrixRegionDetails(row, 'ske')).toEqual(['eu02: DISABLED']);
+      expect(app.matrixStatusTitle(row, { key: 'ske', label: 'SKE (K8s)' }))
+        .toBe('Mixed Project SKE (K8s): ACCESSIBLE (eu01: ACCESSIBLE, eu02: SERVICE_NOT_ENABLED)');
+
+      const okRow: ProjectAccessMatrixRow = {
+        projectId: 'proj-y',
+        projectName: 'OK Project',
+        statuses: { ske: 'ACCESSIBLE' },
+        regionStatuses: { ske: { eu01: 'ACCESSIBLE', eu02: 'ACCESSIBLE' } },
+        hasAccessIssues: false
+      };
+      expect(app.matrixRegionDetails(okRow, 'ske')).toEqual([]);
     });
 
     it('should map matrix access statuses to badge labels', () => {

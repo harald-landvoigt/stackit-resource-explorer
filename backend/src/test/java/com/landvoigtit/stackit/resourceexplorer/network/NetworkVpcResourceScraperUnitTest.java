@@ -126,7 +126,7 @@ public class NetworkVpcResourceScraperUnitTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK_VPC), isNull());
+        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_NETWORK_VPC), eq("eu01"));
         verify(repository, atLeastOnce()).persistOrUpdate(any());
     }
 }

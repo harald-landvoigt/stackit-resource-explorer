@@ -877,10 +877,17 @@
                           <td class="matrix-status-cell">
                             <span class="status-badge"
                                   [ngClass]="'status-' + getMatrixStatus(row, rt.key).toLowerCase().replaceAll('_', '-')"
-                                  [title]="row.projectName + ' ' + rt.label + ': ' + getMatrixStatus(row, rt.key)">
+                                  [title]="matrixStatusTitle(row, rt)">
                               <span class="status-indicator"></span>
                               <span class="status-text">{{ matrixStatusLabel(getMatrixStatus(row, rt.key)) }}</span>
                             </span>
+                            @if (matrixRegionDetails(row, rt.key).length > 0) {
+                              <div class="matrix-region-detail">
+                                @for (detail of matrixRegionDetails(row, rt.key); track detail) {
+                                  <span class="matrix-region-chip">{{ detail }}</span>
+                                }
+                              </div>
+                            }
                           </td>
                         }
                       </tr>

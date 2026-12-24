@@ -14,8 +14,11 @@ import jakarta.inject.Inject;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
@@ -84,11 +87,9 @@ public class VmDiskResourceScraper {
         final String projectName = project.getName();
         final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg = null;
-        String permissionDeniedRegion = null;
-        boolean serviceNotEnabled = false;
-        String serviceNotEnabledRegion = null;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
 
         // Build server attachment lookup from active compute instances in this project
         final Map<String, String> serverNameMap = new HashMap<>();
@@ -137,6 +138,7 @@ public class VmDiskResourceScraper {
 
         for (final String region : regions) {
             try {
+                accessibleRegions.add(region);
                 final IaasApi regionalApi = sdkConfig != null ? sdkConfig.iaasApiForRegion(region, iaasApi) : iaasApi;
                 final VolumeListResponse response = regionalApi.listVolumes(project.getProjectId(), null);
                 if (response == null || response.getItems() == null) {
@@ -188,16 +190,14 @@ public class VmDiskResourceScraper {
                 }
             } catch (final Exception e) {
                 final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+                accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("VM Disks not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    serviceNotEnabled = true;
-                    serviceNotEnabledRegion = region;
+                    disabledRegions.add(region);
                 } else if (StackitConstants.isPermissionIssue(e)) {
                     log.warn("Permission denied accessing VM Disks for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    permissionDenied = true;
-                    permissionDeniedMsg = cleanedMsg;
-                    permissionDeniedRegion = region;
                     allRegionsSucceeded = false;
+                    deniedRegions.put(region, cleanedMsg);
                 } else {
                     log.warn("Failed to scrape VM Disks for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     allRegionsSucceeded = false;
@@ -206,13 +206,14 @@ public class VmDiskResourceScraper {
         }
 
         if (accessIssueRegistry != null) {
-            if (permissionDenied) {
-                accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, permissionDeniedRegion, 403, permissionDeniedMsg);
-            } else if (serviceNotEnabled) {
-                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, serviceNotEnabledRegion);
-            } else if (allRegionsSucceeded) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, null);
+            for (final String region : accessibleRegions) {
+                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, region);
             }
+            for (final String region : disabledRegions) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, region);
+            }
+            deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                    projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_VMDISKS, region, 403, msg));
         }
 
         return allRegionsSucceeded;

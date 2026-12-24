@@ -16,8 +16,11 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -85,12 +88,10 @@ public class SkeResourceScraper {
 
     private static class ScrapeContext {
         boolean succeeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg;
-        Integer statusCode;
-        String failedRegion;
-        boolean serviceNotEnabled = false;
-        String serviceNotEnabledRegion;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
+        final Map<String, Integer> deniedStatusCodes = new LinkedHashMap<>();
     }
 
     private int scrapeProjectSafely(final Project project, final List<String> regions) {
@@ -132,6 +133,7 @@ public class SkeResourceScraper {
                                       final List<String> currentResourceIds,
                                       final ScrapeContext context) {
         try {
+            context.accessibleRegions.add(region);
             final List<Map<String, Object>> clusters = skeApiClient.listClusters(projectIdStr, region);
             if (clusters == null || clusters.isEmpty()) {
                 return;
@@ -215,17 +217,15 @@ public class SkeResourceScraper {
         final String rawMsg = e.getMessage() != null ? e.getMessage() : "";
         final String cleanMsg = StackitConstants.cleanErrorMessage(e);
 
+        context.accessibleRegions.remove(region);
         if (StackitConstants.isServiceDisabled(e)) {
             log.info("SKE service disabled in project {} / region {}: {}", projectIdStr, region, cleanMsg);
-            context.serviceNotEnabled = true;
-            context.serviceNotEnabledRegion = region;
+            context.disabledRegions.add(region);
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied for SKE service in project {} / region {}: {}", projectIdStr, region, cleanMsg);
             context.succeeded = false;
-            context.permissionDenied = true;
-            context.permissionDeniedMsg = cleanMsg;
-            context.failedRegion = region;
-            context.statusCode = extractStatusCode(rawMsg, 403);
+            context.deniedRegions.put(region, cleanMsg);
+            context.deniedStatusCodes.put(region, extractStatusCode(rawMsg, 403));
         } else if (e instanceof SkeApiClient.TruncatedListingException) {
             log.warn("SKE cluster listing truncated in project {} / region {}; skipping soft-delete: {}",
                     projectIdStr, region, cleanMsg);
@@ -242,30 +242,30 @@ public class SkeResourceScraper {
         if (accessIssueRegistry == null) {
             return;
         }
-        if (context.permissionDenied) {
-            accessIssueRegistry.recordFailure(
-                    projectIdStr,
-                    projectName,
-                    StackitConstants.RESOURCE_TYPE_SKE,
-                    context.failedRegion,
-                    context.statusCode,
-                    context.permissionDeniedMsg
-            );
-        } else if (context.serviceNotEnabled) {
-            accessIssueRegistry.recordServiceNotEnabled(
-                    projectIdStr,
-                    projectName,
-                    StackitConstants.RESOURCE_TYPE_SKE,
-                    context.serviceNotEnabledRegion
-            );
-        } else if (context.succeeded) {
+        for (final String region : context.accessibleRegions) {
             accessIssueRegistry.recordSuccess(
                     projectIdStr,
                     projectName,
                     StackitConstants.RESOURCE_TYPE_SKE,
-                    null
+                    region
             );
         }
+        for (final String region : context.disabledRegions) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_SKE,
+                    region
+            );
+        }
+        context.deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                projectIdStr,
+                projectName,
+                StackitConstants.RESOURCE_TYPE_SKE,
+                region,
+                context.deniedStatusCodes.getOrDefault(region, 403),
+                msg
+        ));
     }
 
     private List<String> getEffectiveRegions() {

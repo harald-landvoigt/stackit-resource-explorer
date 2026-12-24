@@ -16,8 +16,10 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -90,12 +92,10 @@ public class DatabaseResourceScraper {
 
     private static class ScrapeContext {
         boolean succeeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg;
-        Integer statusCode;
-        String failedRegion;
-        boolean serviceNotEnabled = false;
-        String serviceNotEnabledRegion;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
+        final Map<String, Integer> deniedStatusCodes = new LinkedHashMap<>();
     }
 
     private boolean scrapeProjectDatabases(final Project project, final List<String> currentResourceIds) {
@@ -140,6 +140,7 @@ public class DatabaseResourceScraper {
                                        final ScrapeContext context) {
         log.info("Scraping database type '{}' for project {} in region {}", engine, projectIdStr, region);
         try {
+            context.accessibleRegions.add(region);
             final List<Map<String, Object>> instances = databaseApiClient.listInstances(engine, projectIdStr, region);
             if (instances != null) {
                 if (!instances.isEmpty()) {
@@ -151,6 +152,7 @@ public class DatabaseResourceScraper {
                 }
             }
         } catch (final Exception e) {
+            context.accessibleRegions.remove(region);
             handleEngineError(engine, projectIdStr, region, e, context);
         }
     }
@@ -218,15 +220,12 @@ public class DatabaseResourceScraper {
 
         if (StackitConstants.isServiceDisabled(e)) {
             log.info("Database service '{}' disabled in project {} / region {}: {}", engine, projectIdStr, region, cleanMsg);
-            context.serviceNotEnabled = true;
-            context.serviceNotEnabledRegion = region;
+            context.disabledRegions.add(region);
         } else if (StackitConstants.isPermissionIssue(e)) {
             log.warn("Permission denied for database service '{}' in project {} / region {}: {}", engine, projectIdStr, region, cleanMsg);
             context.succeeded = false;
-            context.permissionDenied = true;
-            context.permissionDeniedMsg = cleanMsg;
-            context.failedRegion = region;
-            context.statusCode = extractStatusCode(rawMsg, 403);
+            context.deniedRegions.put(region, cleanMsg);
+            context.deniedStatusCodes.put(region, extractStatusCode(rawMsg, 403));
         } else {
             log.error("Error scraping database service '{}' in project {} / region {}: {}", engine, projectIdStr, region, cleanMsg, e);
         }
@@ -236,30 +235,30 @@ public class DatabaseResourceScraper {
         if (accessIssueRegistry == null) {
             return;
         }
-        if (context.permissionDenied) {
-            accessIssueRegistry.recordFailure(
-                    projectIdStr,
-                    projectName,
-                    StackitConstants.RESOURCE_TYPE_DATABASE,
-                    context.failedRegion,
-                    context.statusCode,
-                    context.permissionDeniedMsg
-            );
-        } else if (context.serviceNotEnabled) {
-            accessIssueRegistry.recordServiceNotEnabled(
-                    projectIdStr,
-                    projectName,
-                    StackitConstants.RESOURCE_TYPE_DATABASE,
-                    context.serviceNotEnabledRegion
-            );
-        } else {
+        for (final String region : context.accessibleRegions) {
             accessIssueRegistry.recordSuccess(
                     projectIdStr,
                     projectName,
                     StackitConstants.RESOURCE_TYPE_DATABASE,
-                    null
+                    region
             );
         }
+        for (final String region : context.disabledRegions) {
+            accessIssueRegistry.recordServiceNotEnabled(
+                    projectIdStr,
+                    projectName,
+                    StackitConstants.RESOURCE_TYPE_DATABASE,
+                    region
+            );
+        }
+        context.deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                projectIdStr,
+                projectName,
+                StackitConstants.RESOURCE_TYPE_DATABASE,
+                region,
+                context.deniedStatusCodes.getOrDefault(region, 403),
+                msg
+        ));
     }
 
     private List<String> getEffectiveRegions() {

@@ -13,7 +13,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
@@ -80,14 +84,13 @@ public class NetworkVpcResourceScraper {
         final String projectName = project.getName();
         final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg = null;
-        String permissionDeniedRegion = null;
-        boolean serviceNotEnabled = false;
-        String serviceNotEnabledRegion = null;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
 
         for (final String region : regions) {
             try {
+                accessibleRegions.add(region);
                 final IaasApi regionalApi = sdkConfig != null ? sdkConfig.iaasApiForRegion(region, iaasApi) : iaasApi;
                 final NetworkListResponse response = regionalApi.listNetworks(project.getProjectId(), null);
                 if (response == null || response.getItems() == null) {
@@ -110,16 +113,14 @@ public class NetworkVpcResourceScraper {
                 }
             } catch (final Exception e) {
                 final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+                accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("Network VPC not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    serviceNotEnabled = true;
-                    serviceNotEnabledRegion = region;
+                    disabledRegions.add(region);
                 } else if (StackitConstants.isPermissionIssue(e)) {
                     log.warn("Permission denied accessing Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    permissionDenied = true;
-                    permissionDeniedMsg = cleanedMsg;
-                    permissionDeniedRegion = region;
                     allRegionsSucceeded = false;
+                    deniedRegions.put(region, cleanedMsg);
                 } else {
                     log.warn("Failed to scrape Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     allRegionsSucceeded = false;
@@ -128,13 +129,14 @@ public class NetworkVpcResourceScraper {
         }
 
         if (accessIssueRegistry != null) {
-            if (permissionDenied) {
-                accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, permissionDeniedRegion, 403, permissionDeniedMsg);
-            } else if (serviceNotEnabled) {
-                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, serviceNotEnabledRegion);
-            } else if (allRegionsSucceeded) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, null);
+            for (final String region : accessibleRegions) {
+                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
             }
+            for (final String region : disabledRegions) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
+            }
+            deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                    projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region, 403, msg));
         }
 
         return allRegionsSucceeded;

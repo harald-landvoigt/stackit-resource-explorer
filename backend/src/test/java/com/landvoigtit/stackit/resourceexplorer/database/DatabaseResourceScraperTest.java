@@ -85,7 +85,7 @@ public class DatabaseResourceScraperTest {
                 eq("11111111-1111-1111-1111-111111111111"),
                 eq("DB Test Project"),
                 eq(StackitConstants.RESOURCE_TYPE_DATABASE),
-                isNull()
+                eq("eu01")
         );
     }
 

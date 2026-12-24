@@ -98,7 +98,7 @@ The top navigation uses a custom segmented pill-style container (`mat-tab-group`
 - **Project Access Matrix**: Real-time project-by-service permission matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with color-coded status badges:
   - 🟢 **`OK`** (`.status-accessible`): Service accessible and verified.
   - 🔴 **`DENIED`** (`.status-access-denied`): HTTP 401/403 or permission denied error.
-  - 🟠 **`DISABLED`** (`.status-service-not-enabled`): Service not enabled for this project/region (e.g. HTTP 403 "Service not enabled"); not counted as an access issue.
+  - 🟠 **`DISABLED`** (`.status-service-not-enabled`): Service not enabled for this project/region (e.g. HTTP 403 "Service not enabled"); not counted as an access issue. The cell badge aggregates per-region results, so `DISABLED` is shown only when the service is disabled in all recorded regions; cells with mixed project/region outcomes additionally render per-region chips (`.matrix-region-chip`, e.g. `eu02: DISABLED`) and a tooltip with the full region breakdown.
   - ⚪ **`N/A`** (`.status-not-checked`): Service not yet checked.
 - **Active Access Issues Diagnostic Table**: Granular error log inspector listing project, service type, region, HTTP status code (e.g. 403), and error details. Displays an all-clear green checkmark when zero issues exist.
 

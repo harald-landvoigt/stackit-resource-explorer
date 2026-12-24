@@ -1149,6 +1149,29 @@ export class App implements OnInit, OnDestroy {
     return row.statuses?.[resourceType] || 'NOT_CHECKED';
   }
 
+  /** Per-region detail lines (e.g. "eu02: DISABLED") for non-accessible regions of a matrix cell. */
+  matrixRegionDetails(row: ProjectAccessMatrixRow, resourceType: string): string[] {
+    const regions = row.regionStatuses?.[resourceType];
+    if (!regions) return [];
+    return Object.entries(regions)
+      .filter(([, status]) => status !== 'ACCESSIBLE')
+      .map(([region, status]) => `${region}: ${this.matrixStatusLabel(status)}`);
+  }
+
+  /** Badge tooltip: aggregated cell status plus the full per-region breakdown when available. */
+  matrixStatusTitle(row: ProjectAccessMatrixRow, rt: { key: string; label: string }): string {
+    const status = this.getMatrixStatus(row, rt.key);
+    const base = `${row.projectName} ${rt.label}: ${status}`;
+    const regions = row.regionStatuses?.[rt.key];
+    if (regions && Object.keys(regions).length > 0) {
+      const detail = Object.entries(regions)
+        .map(([region, s]) => `${region}: ${s}`)
+        .join(', ');
+      return `${base} (${detail})`;
+    }
+    return base;
+  }
+
   matrixStatusLabel(status: AccessStatus): string {
     switch (status) {
       case 'ACCESSIBLE':

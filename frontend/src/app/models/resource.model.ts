@@ -296,6 +296,8 @@ export interface ProjectAccessMatrixRow {
   projectId: string;
   projectName: string;
   statuses: Record<string, AccessStatus>;
+  /** Per-region breakdown per resource type (region → status); distinguishes project/region. */
+  regionStatuses?: Record<string, Record<string, AccessStatus>>;
   hasAccessIssues: boolean;
 }
 

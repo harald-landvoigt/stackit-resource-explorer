@@ -19,6 +19,9 @@ import java.util.Map;
 public class ProjectAccessMatrixRowDto {
     private String projectId;
     private String projectName;
+    /** Aggregated status per resource type (project × resource-type cell). */
     private Map<String, AccessStatus> statuses;
+    /** Per-region breakdown per resource type (region → status), empty for unchecked types. */
+    private Map<String, Map<String, AccessStatus>> regionStatuses;
     private boolean hasAccessIssues;
 }
