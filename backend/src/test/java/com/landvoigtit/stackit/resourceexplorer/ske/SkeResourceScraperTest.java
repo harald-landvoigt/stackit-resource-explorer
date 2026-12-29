@@ -90,7 +90,9 @@ public class SkeResourceScraperTest {
                 eq(projId),
                 argThat(ids -> ids.containsAll(List.of("eu01/app-cluster", "eu02/app-cluster", "eu03/eu03-cluster")))
         );
-        verify(registryMock, times(1)).recordSuccess(projId, "Multi-Region Project", StackitConstants.RESOURCE_TYPE_SKE, null);
+        verify(registryMock, times(1)).recordSuccess(projId, "Multi-Region Project", StackitConstants.RESOURCE_TYPE_SKE, "eu01");
+        verify(registryMock, times(1)).recordSuccess(projId, "Multi-Region Project", StackitConstants.RESOURCE_TYPE_SKE, "eu02");
+        verify(registryMock, times(1)).recordSuccess(projId, "Multi-Region Project", StackitConstants.RESOURCE_TYPE_SKE, "eu03");
     }
 
     @Test
@@ -112,13 +114,16 @@ public class SkeResourceScraperTest {
         scraper.scrape();
 
         verify(registryMock, times(1)).recordFailure(
-                eq(projA), eq("Project A"), eq(StackitConstants.RESOURCE_TYPE_SKE), anyString(), eq(403), contains("403"));
+                eq(projA), eq("Project A"), eq(StackitConstants.RESOURCE_TYPE_SKE), eq("eu01"), eq(403), contains("403"));
+        verify(registryMock, times(1)).recordFailure(
+                eq(projA), eq("Project A"), eq(StackitConstants.RESOURCE_TYPE_SKE), eq("eu02"), eq(403), contains("403"));
         verify(repoMock, never()).softDeleteMissing(StackitConstants.RESOURCE_TYPE_SKE, projA, List.of());
 
         verify(repoMock, times(1)).persistOrUpdate(argThat(e -> "eu01/cluster-b".equals(e.getResourceId())));
         verify(repoMock, times(1)).softDeleteMissing(
                 eq(StackitConstants.RESOURCE_TYPE_SKE), eq(projB), eq(List.of("eu01/cluster-b")));
-        verify(registryMock, times(1)).recordSuccess(projB, "Project B", StackitConstants.RESOURCE_TYPE_SKE, null);
+        verify(registryMock, times(1)).recordSuccess(projB, "Project B", StackitConstants.RESOURCE_TYPE_SKE, "eu01");
+        verify(registryMock, times(1)).recordSuccess(projB, "Project B", StackitConstants.RESOURCE_TYPE_SKE, "eu02");
     }
 
     @Test
@@ -130,14 +135,17 @@ public class SkeResourceScraperTest {
                 Map.of("name", "live-eu01", "status", Map.of("aggregated", "STATE_HEALTHY"))
         ));
         when(apiClientMock.listClusters(projId, "eu02"))
-                .thenThrow(new IOException("HTTP 404: Service not enabled for region eu02"));
+                .thenThrow(new IOException("HTTP 403: Service not enabled for region eu02"));
 
         scraper.scrape();
 
         verify(repoMock, times(1)).persistOrUpdate(argThat(e -> "eu01/live-eu01".equals(e.getResourceId())));
         verify(repoMock, times(1)).softDeleteMissing(
                 StackitConstants.RESOURCE_TYPE_SKE, projId, List.of("eu01/live-eu01"));
-        verify(registryMock, times(1)).recordSuccess(projId, "Mixed Disabled Project", StackitConstants.RESOURCE_TYPE_SKE, null);
+        // eu02 is disabled but eu01 is accessible: the project cell must distinguish project/region,
+        // so success is recorded for eu01 and SERVICE_NOT_ENABLED only for eu02
+        verify(registryMock, times(1)).recordServiceNotEnabled(projId, "Mixed Disabled Project", StackitConstants.RESOURCE_TYPE_SKE, "eu02");
+        verify(registryMock, times(1)).recordSuccess(projId, "Mixed Disabled Project", StackitConstants.RESOURCE_TYPE_SKE, "eu01");
         verify(registryMock, never()).recordFailure(any(), any(), any(), any(), any(), any());
     }
 
@@ -178,7 +186,10 @@ public class SkeResourceScraperTest {
         scraper.scrape();
 
         verify(repoMock, never()).softDeleteMissing(anyString(), anyString(), anyList());
-        verify(registryMock, never()).recordSuccess(anyString(), anyString(), anyString(), any());
+        // eu01 listing was truncated (no status), eu02 succeeded
+        verify(registryMock, times(1)).recordSuccess(projId, "Truncated Project", StackitConstants.RESOURCE_TYPE_SKE, "eu02");
+        verify(registryMock, never()).recordServiceNotEnabled(anyString(), anyString(), anyString(), any());
+        verify(registryMock, never()).recordFailure(any(), any(), any(), any(), any(), any());
     }
 
     @Test

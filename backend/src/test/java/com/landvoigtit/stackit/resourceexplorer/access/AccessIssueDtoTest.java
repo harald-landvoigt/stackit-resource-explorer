@@ -11,9 +11,10 @@ class AccessIssueDtoTest {
 
     @Test
     void testAccessStatusEnum() {
-        assertEquals(3, AccessStatus.values().length);
+        assertEquals(4, AccessStatus.values().length);
         assertEquals(AccessStatus.ACCESSIBLE, AccessStatus.valueOf("ACCESSIBLE"));
         assertEquals(AccessStatus.ACCESS_DENIED, AccessStatus.valueOf("ACCESS_DENIED"));
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, AccessStatus.valueOf("SERVICE_NOT_ENABLED"));
         assertEquals(AccessStatus.NOT_CHECKED, AccessStatus.valueOf("NOT_CHECKED"));
     }
 

@@ -49,6 +49,46 @@ class AccessIssueRegistryTest {
     }
 
     @Test
+    void testRecordServiceNotEnabledIsNotAnAccessIssue() {
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertNotNull(summary);
+        assertEquals(1, summary.getTotalProjectsChecked());
+        assertEquals(0, summary.getTotalIssues(), "Service not enabled must not count as an access issue");
+        assertEquals(0, summary.getAffectedProjectsCount());
+        assertTrue(summary.getIssues().isEmpty());
+
+        final ProjectAccessMatrixRowDto row = summary.getMatrix().getFirst();
+        assertFalse(row.isHasAccessIssues());
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getStatuses().get("ske"));
+        assertEquals(AccessStatus.NOT_CHECKED, row.getStatuses().get("compute"));
+    }
+
+    @Test
+    void testServiceNotEnabledTransitions() {
+        // disabled -> recovered to accessible clears the distinct status
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "dns-zone", null);
+        registry.recordSuccess("p-1", "Project Alpha", "dns-zone", null);
+        assertEquals(AccessStatus.ACCESSIBLE, registry.getSummary().getMatrix().getFirst().getStatuses().get("dns-zone"));
+
+        // disabled -> permission denied becomes a real access issue
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "compute", "eu01");
+        registry.recordFailure("p-1", "Project Alpha", "compute", "eu01", 403, "Forbidden");
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertEquals(AccessStatus.ACCESS_DENIED, summary.getMatrix().getFirst().getStatuses().get("compute"));
+        assertTrue(summary.getMatrix().getFirst().isHasAccessIssues());
+        assertEquals(1, summary.getTotalIssues());
+
+        // permission denied -> service not enabled clears the active issue
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "compute", "eu01");
+        final AccessIssuesSummaryDto cleared = registry.getSummary();
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, cleared.getMatrix().getFirst().getStatuses().get("compute"));
+        assertEquals(0, cleared.getTotalIssues());
+        assertFalse(cleared.getMatrix().getFirst().isHasAccessIssues());
+    }
+
+    @Test
     void testRecoveryOverwritesFailure() {
         registry.recordFailure("p-1", "Project Alpha", "network", "eu01", 401, "Unauthorized");
         assertEquals(1, registry.getSummary().getTotalIssues());
@@ -107,6 +147,55 @@ class AccessIssueRegistryTest {
         final AccessIssuesSummaryDto summary = registry.getSummary();
         assertNotNull(summary);
         assertTrue(summary.getTotalProjectsChecked() <= 3);
+    }
+
+    @Test
+    void testRegionLevelStatusesAreAggregatedPerProjectCell() {
+        // SKE enabled in eu01 but disabled only in eu02 -> cell stays ACCESSIBLE, per-region detail kept
+        registry.recordSuccess("p-1", "Project Alpha", "ske", "eu01");
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertEquals(0, summary.getTotalIssues());
+        final ProjectAccessMatrixRowDto row = summary.getMatrix().getFirst();
+        assertFalse(row.isHasAccessIssues());
+        assertEquals(AccessStatus.ACCESSIBLE, row.getStatuses().get("ske"));
+        assertEquals(AccessStatus.ACCESSIBLE, row.getRegionStatuses().get("ske").get("eu01"));
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getRegionStatuses().get("ske").get("eu02"));
+    }
+
+    @Test
+    void testServiceNotEnabledOnlyWhenDisabledInAllRecordedRegions() {
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu01");
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+
+        final ProjectAccessMatrixRowDto row = registry.getSummary().getMatrix().getFirst();
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getStatuses().get("ske"));
+        assertEquals(2, row.getRegionStatuses().get("ske").size());
+    }
+
+    @Test
+    void testAccessDeniedInAnyRegionWinsCellAggregation() {
+        registry.recordSuccess("p-1", "Project Alpha", "ske", "eu01");
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+        registry.recordFailure("p-1", "Project Alpha", "ske", "eu03", 403, "Forbidden");
+
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        final ProjectAccessMatrixRowDto row = summary.getMatrix().getFirst();
+        assertEquals(AccessStatus.ACCESS_DENIED, row.getStatuses().get("ske"));
+        assertTrue(row.isHasAccessIssues());
+        assertEquals(1, summary.getTotalIssues());
+        assertEquals("eu03", summary.getIssues().getFirst().getRegion());
+    }
+
+    @Test
+    void testRegionStatusRecoveredByLaterSuccessfulScrape() {
+        registry.recordServiceNotEnabled("p-1", "Project Alpha", "ske", "eu02");
+        registry.recordSuccess("p-1", "Project Alpha", "ske", "eu02");
+
+        final ProjectAccessMatrixRowDto row = registry.getSummary().getMatrix().getFirst();
+        assertEquals(AccessStatus.ACCESSIBLE, row.getStatuses().get("ske"));
+        assertEquals(AccessStatus.ACCESSIBLE, row.getRegionStatuses().get("ske").get("eu02"));
     }
 
     @Test

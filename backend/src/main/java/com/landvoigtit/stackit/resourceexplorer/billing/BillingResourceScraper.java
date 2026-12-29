@@ -73,7 +73,11 @@ public class BillingResourceScraper {
             }
         } catch (final Exception e) {
             log.error("Failed to scrape Billing/Cost resources", e);
-            recordBillingFailure(e);
+            if (StackitConstants.isServiceDisabled(e)) {
+                recordBillingServiceNotEnabled();
+            } else {
+                recordBillingFailure(e);
+            }
         } finally {
             isScraping.set(false);
         }
@@ -88,6 +92,20 @@ public class BillingResourceScraper {
             for (final var p : projects) {
                 if (p.getProjectId() != null) {
                     accessIssueRegistry.recordSuccess(p.getProjectId().toString(), p.getName(), StackitConstants.RESOURCE_TYPE_BILLING, null);
+                }
+            }
+        }
+    }
+
+    private void recordBillingServiceNotEnabled() {
+        if (accessIssueRegistry == null || projectDiscoveryService == null) {
+            return;
+        }
+        final List<cloud.stackit.sdk.resourcemanager.v0api.model.Project> projects = projectDiscoveryService.discoverProjects();
+        if (projects != null) {
+            for (final var p : projects) {
+                if (p.getProjectId() != null) {
+                    accessIssueRegistry.recordServiceNotEnabled(p.getProjectId().toString(), p.getName(), StackitConstants.RESOURCE_TYPE_BILLING, null);
                 }
             }
         }

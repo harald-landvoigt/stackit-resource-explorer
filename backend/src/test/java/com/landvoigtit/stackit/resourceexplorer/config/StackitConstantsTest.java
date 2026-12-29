@@ -118,16 +118,26 @@ public class StackitConstantsTest {
         assertTrue(StackitConstants.isServiceDisabled("Service not enabled"));
         assertTrue(StackitConstants.isServiceDisabled("servicenotenabled"));
         assertTrue(StackitConstants.isServiceDisabled("The service is not enabled for region eu02"));
-        assertTrue(StackitConstants.isServiceDisabled("project.not_found"));
-        assertTrue(StackitConstants.isServiceDisabled("HTTP 404 Not Found"));
-        assertTrue(StackitConstants.isServiceDisabled("status 404"));
         assertTrue(StackitConstants.isServiceDisabled("403 Forbidden: {\"message\":\"Service not enabled\"}"));
         assertTrue(StackitConstants.isServiceDisabled("HTTP 403: {\"error\":\"service not enabled\"}"));
+
+        // Generic 404 / "not found" is NOT a "service not enabled" signal (SDK list calls can 404 for other reasons)
+        assertFalse(StackitConstants.isServiceDisabled("project.not_found"));
+        assertFalse(StackitConstants.isServiceDisabled("HTTP 404 Not Found"));
+        assertFalse(StackitConstants.isServiceDisabled("status 404"));
+        assertFalse(StackitConstants.isServiceDisabled("404 Not Found: resource does not exist"));
 
         // Throwable overload
         assertFalse(StackitConstants.isServiceDisabled((Throwable) null));
         assertTrue(StackitConstants.isServiceDisabled(new RuntimeException("Service not enabled")));
         assertTrue(StackitConstants.isServiceDisabled(new RuntimeException("Wrapped", new IllegalStateException("403 Forbidden: Service not enabled"))));
+
+        // SDK ApiException: REST-style HTTP 403 "Service not enabled" counts, SDK 404 never does
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(new cloud.stackit.sdk.core.exception.ApiException(404, "404 Not Found")));
+        assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException(404, "404 Not Found: {\"message\":\"Service not enabled\"}")));
     }
 
     @Test

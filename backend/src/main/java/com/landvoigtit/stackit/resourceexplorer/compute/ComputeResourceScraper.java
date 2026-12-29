@@ -15,7 +15,11 @@ import jakarta.validation.Validator;
 import lombok.extern.slf4j.Slf4j;
 import io.quarkus.scheduler.Scheduled;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -84,12 +88,13 @@ public class ComputeResourceScraper {
         final String projectName = project.getName();
         final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg = null;
-        String permissionDeniedRegion = null;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
 
         for (final String region : regions) {
             try {
+                accessibleRegions.add(region);
                 final IaasApi regionalApi = sdkConfig != null ? sdkConfig.iaasApiForRegion(region, iaasApi) : iaasApi;
                 final ServerListResponse serverListResponse = regionalApi.listServers(project.getProjectId(), true, null);
                 if (serverListResponse == null || serverListResponse.getItems() == null) {
@@ -111,14 +116,14 @@ public class ComputeResourceScraper {
                 }
             } catch (final Exception e) {
                 final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+                accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("Compute not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+                    disabledRegions.add(region);
                 } else if (StackitConstants.isPermissionIssue(e)) {
                     log.warn("Permission denied accessing Compute resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    permissionDenied = true;
-                    permissionDeniedMsg = cleanedMsg;
-                    permissionDeniedRegion = region;
                     allRegionsSucceeded = false;
+                    deniedRegions.put(region, cleanedMsg);
                 } else {
                     log.warn("Failed to scrape Compute resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     allRegionsSucceeded = false;
@@ -126,14 +131,25 @@ public class ComputeResourceScraper {
             }
         }
 
-        if (accessIssueRegistry != null) {
-            if (permissionDenied) {
-                accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, permissionDeniedRegion, 403, permissionDeniedMsg);
-            } else if (allRegionsSucceeded) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, null);
-            }
-        }
-
+        recordAccessResults(projectIdStr, projectName, accessibleRegions, disabledRegions, deniedRegions);
         return allRegionsSucceeded;
+    }
+
+    private void recordAccessResults(final String projectIdStr,
+                                     final String projectName,
+                                     final Set<String> accessibleRegions,
+                                     final Set<String> disabledRegions,
+                                     final Map<String, String> deniedRegions) {
+        if (accessIssueRegistry == null) {
+            return;
+        }
+        for (final String region : accessibleRegions) {
+            accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, region);
+        }
+        for (final String region : disabledRegions) {
+            accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, region);
+        }
+        deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_COMPUTE, region, 403, msg));
     }
 }

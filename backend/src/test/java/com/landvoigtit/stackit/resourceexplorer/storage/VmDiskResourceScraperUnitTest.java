@@ -68,15 +68,29 @@ public class VmDiskResourceScraperUnitTest {
     }
 
     @Test
-    public void testDisabledServiceDoesNotRegisterAccessIssue() throws Exception {
-        final ApiException disabledException = new ApiException(404, "404 Not Found");
+    public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
+        final ApiException disabledException = new ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}");
         when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
                 .thenThrow(disabledException);
 
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_VMDISKS), isNull());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_VMDISKS), eq("eu01"));
+    }
+
+    @Test
+    public void testSdk404NotFoundIsNotServiceNotEnabled() throws Exception {
+        final ApiException notFoundException = new ApiException(404, "404 Not Found");
+        when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
+                .thenThrow(notFoundException);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
     }
 
     @Test
@@ -111,7 +125,7 @@ public class VmDiskResourceScraperUnitTest {
         scraper.scrape();
 
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
-        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_VMDISKS), isNull());
+        verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_VMDISKS), eq("eu01"));
         verify(repository, atLeastOnce()).persistOrUpdate(any());
     }
 }

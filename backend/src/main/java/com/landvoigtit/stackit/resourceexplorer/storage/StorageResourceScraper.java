@@ -29,7 +29,11 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -101,12 +105,13 @@ public class StorageResourceScraper {
         final String projectName = project.getName();
         final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
         boolean allRegionsSucceeded = true;
-        boolean permissionDenied = false;
-        String permissionDeniedMsg = null;
-        String permissionDeniedRegion = null;
+        final Set<String> accessibleRegions = new LinkedHashSet<>();
+        final Set<String> disabledRegions = new LinkedHashSet<>();
+        final Map<String, String> deniedRegions = new LinkedHashMap<>();
 
         for (final String region : regions) {
             try {
+                accessibleRegions.add(region);
                 final ListBucketsResponse bucketsResponse = objectStorageApi.listBuckets(projectIdStr, region);
                 if (bucketsResponse == null || bucketsResponse.getBuckets() == null || bucketsResponse.getBuckets().isEmpty()) {
                     continue;
@@ -173,14 +178,14 @@ public class StorageResourceScraper {
                 }
             } catch (final Exception e) {
                 final String msg = e.getMessage() != null ? e.getMessage() : "";
+                accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
                     log.debug("Storage not enabled for project {} in region {}: {}", projectIdStr, region, msg);
+                    disabledRegions.add(region);
                 } else if (StackitConstants.isPermissionIssue(msg)) {
                     log.warn("Permission denied accessing Storage resources for project {} in region {}: {}", projectIdStr, region, msg);
-                    permissionDenied = true;
-                    permissionDeniedMsg = msg;
-                    permissionDeniedRegion = region;
                     allRegionsSucceeded = false;
+                    deniedRegions.put(region, StackitConstants.cleanErrorMessage(e));
                 } else {
                     log.warn("Failed to scrape Storage resources for project {} in region {}: {}", projectIdStr, region, e.getMessage());
                     allRegionsSucceeded = false;
@@ -189,11 +194,14 @@ public class StorageResourceScraper {
         }
 
         if (accessIssueRegistry != null) {
-            if (permissionDenied) {
-                accessIssueRegistry.recordFailure(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, permissionDeniedRegion, 403, permissionDeniedMsg);
-            } else if (allRegionsSucceeded) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, null);
+            for (final String region : accessibleRegions) {
+                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, region);
             }
+            for (final String region : disabledRegions) {
+                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, region);
+            }
+            deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                    projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_STORAGE, region, 403, msg));
         }
 
         return allRegionsSucceeded;
