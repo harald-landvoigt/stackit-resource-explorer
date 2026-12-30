@@ -132,12 +132,44 @@ public class StackitConstantsTest {
         assertTrue(StackitConstants.isServiceDisabled(new RuntimeException("Service not enabled")));
         assertTrue(StackitConstants.isServiceDisabled(new RuntimeException("Wrapped", new IllegalStateException("403 Forbidden: Service not enabled"))));
 
-        // SDK ApiException: REST-style HTTP 403 "Service not enabled" counts, SDK 404 never does
+        // SDK ApiException: REST-style HTTP 403 "Service not enabled" counts; bare/generic 404 never does
         assertTrue(StackitConstants.isServiceDisabled(
                 new cloud.stackit.sdk.core.exception.ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(new cloud.stackit.sdk.core.exception.ApiException(404, "")));
         assertFalse(StackitConstants.isServiceDisabled(new cloud.stackit.sdk.core.exception.ApiException(404, "404 Not Found")));
         assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), "")));
+        assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), "{\"msg\":\"not found\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), "{\"msg\":\"bucket not found\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), "{\"code\":404,\"msg\":\"resource not found: server\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(
                 new cloud.stackit.sdk.core.exception.ApiException(404, "404 Not Found: {\"message\":\"Service not enabled\"}")));
+        assertFalse(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Internal Server Error", 500, java.util.Map.of(),
+                        "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}")));
+
+        // Explicit structured STACKIT HTTP 404 "project not enabled" payloads DO count
+        final String objStorageNotFoundBody = "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}";
+        final String iaasNotFoundBody = "{\"code\":404,\"msg\":\"resource not found: project\"}";
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException(404, objStorageNotFoundBody)));
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), objStorageNotFoundBody)));
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException(404, iaasNotFoundBody)));
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), iaasNotFoundBody)));
+        final String multilineObjStorageMsg = "Message: Not Found\n" +
+                "HTTP response code: 404\n" +
+                "HTTP response body: " + objStorageNotFoundBody + "\n" +
+                "HTTP response headers: {server=[istio-envoy], x-trace-id=[abc]}";
+        assertTrue(StackitConstants.isServiceDisabled(
+                new cloud.stackit.sdk.core.exception.ApiException(404, multilineObjStorageMsg)));
+        assertTrue(StackitConstants.isServiceDisabled(
+                new RuntimeException("wrapper", new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(), iaasNotFoundBody))));
     }
 
     @Test
@@ -162,6 +194,12 @@ public class StackitConstantsTest {
         assertFalse(StackitConstants.isPermissionIssue((Throwable) null));
         assertTrue(StackitConstants.isPermissionIssue(new RuntimeException("403 Forbidden: User lacks permissions")));
         assertFalse(StackitConstants.isPermissionIssue(new RuntimeException("403 Forbidden: Service not enabled")));
+        assertFalse(StackitConstants.isPermissionIssue(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(),
+                        "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}")));
+        assertFalse(StackitConstants.isPermissionIssue(
+                new cloud.stackit.sdk.core.exception.ApiException("Not Found", 404, java.util.Map.of(),
+                        "{\"code\":404,\"msg\":\"resource not found: project\"}")));
     }
 
     @Test
@@ -193,6 +231,19 @@ public class StackitConstantsTest {
         final cloud.stackit.sdk.core.exception.ApiException apiEx = new cloud.stackit.sdk.core.exception.ApiException(404, "404 Not Found");
         assertTrue(StackitConstants.cleanErrorMessage(apiEx).contains("404"));
         assertFalse(StackitConstants.cleanErrorMessage(apiEx).contains("HTTP response headers"));
+
+        // ApiException with multiline headers and structured 404 body
+        final cloud.stackit.sdk.core.exception.ApiException structuredApiEx = new cloud.stackit.sdk.core.exception.ApiException(
+                "Message: Not Found\nHTTP response code: 404\nHTTP response headers: {server=[istio-envoy]}",
+                404,
+                java.util.Map.of("server", java.util.List.of("istio-envoy")),
+                "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}"
+        );
+        final String cleanedStructured = StackitConstants.cleanErrorMessage(structuredApiEx);
+        assertEquals("HTTP 404: {\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}", cleanedStructured);
+        assertFalse(cleanedStructured.contains("\n"));
+        assertFalse(cleanedStructured.contains("istio-envoy"));
+        assertFalse(cleanedStructured.contains("HTTP response headers"));
         // Redaction & Truncation
         final String sensitiveMsg = "Failed with token: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.xyz and secret \"password\": \"secret123\"";
         final String sanitized = StackitConstants.cleanErrorMessage(sensitiveMsg);

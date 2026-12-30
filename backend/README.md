@@ -48,7 +48,7 @@ java -jar target/*-runner.jar
 4. Provides cached, resilient lookup of project names for display in the UI and billing summaries.
 
 ### 2. Scheduled Scraper Services
-Each scraper implements independent schedules (configurable via `application.properties` or environment variables). If a service is not activated on a project or access is restricted, scrapers catch HTTP `403` / `404` errors gracefully and proceed to the next project.
+Each scraper implements independent schedules (configurable via `application.properties` or environment variables). Scrapers classify explicit disabled-service responses (HTTP `403` "Service not enabled" and structured STACKIT HTTP `404` `project.not_found` / `resource not found: project` payloads) as `SERVICE_NOT_ENABLED`, record HTTP `401`/`403` permission denials as `ACCESS_DENIED` in `AccessIssueRegistry` (see [ADR-0003](../docs/adr/0003-access-status-service-not-enabled.md)), sanitize all logged error messages via `StackitConstants.cleanErrorMessage(...)`, treat bare/generic HTTP `404` and other unexpected errors as failures (skipping `softDeleteMissing`), and proceed to the next project.
 
 | Scraper Class | Resource Type | Target STACKIT API | Default Schedule |
 | :--- | :--- | :--- | :--- |
@@ -181,7 +181,7 @@ Each scraper implements independent schedules (configurable via `application.pro
   - Custom `labels`: mapped both to `StackitEntity.tags` and `StackitEntity.data["labels"]`.
   - Cloud Foundry / OSB attributes (MariaDB, OpenSearch & Valkey): `cfGuid`, `cfSpaceGuid`, `cfOrganizationGuid`, `dashboardUrl`, and `parameters` merged into `options` (excluding raw base64 `imageUrl` icons).
 - **Structured Operational Logging**: Emits real-time `INFO` logs detailing the target project ID, project name, region, and database engine (`Scraping database type '<engine>' for project <projectId> in region <region>`), alongside counts of discovered instances.
-- Robust fault isolation: projects without activated database services (HTTP 404) trigger clean soft-deletion of missing instances without noise; permission restrictions (HTTP 403) are recorded in the `AccessIssueRegistry`.
+- Robust fault isolation: explicitly disabled database services (HTTP `403` "Service not enabled") are logged at `INFO`, recorded as `SERVICE_NOT_ENABLED`, and allow clean soft-deletion of missing instances without warnings; permission restrictions (HTTP `401`/`403`) are recorded in the `AccessIssueRegistry`, while unexpected failures (including generic HTTP `404` or `5xx` responses) log at `WARN` and skip soft-deletion.
 - Cognitive Complexity (< 15) maintained across pagination, detail merging, and engine dispatch routines.
 
 #### SKE (Kubernetes) Scraper Details
@@ -192,7 +192,7 @@ Each scraper implements independent schedules (configurable via `application.pro
 - Cross-references cluster `network.id` against active `network-vpc` entities in PostgreSQL to resolve `matchedVpcName`.
 - Populates searchable FTS tags (`platform=kubernetes`, `k8s-version`, `nodepools`, `nodes-range`, `hibernated`, `acl-enabled`, `access-scope`, `auto-update-k8s`, `auto-update-os`, `observability`, plus cluster labels) and evaluates API server and cluster security posture (`PUBLIC_API_NO_ACL`, `ACL_ALLOW_ALL_CIDR`, `PRIVILEGED_CONTAINERS_ENABLED`, `K8S_AUTO_UPDATE_DISABLED`, `OS_AUTO_UPDATE_DISABLED`).
 - Strictly read-only: never calls `/credentials`, `/kubeconfig`, or `/rotate-credentials`.
-- Isolates per-project and per-region failures: disabled services (HTTP 404) are logged at `INFO` and allow clean `softDeleteMissing`, while HTTP 401/403, 5xx/IOException, or truncated paging sets `context.succeeded = false` and skips `softDeleteMissing` so live clusters are never wrongly marked deleted.
+- Isolates per-project and per-region failures: explicitly disabled services (HTTP `403` "Service not enabled") are logged at `INFO`, recorded as `SERVICE_NOT_ENABLED`, and allow clean `softDeleteMissing`, while permission denials (HTTP `401`/`403`), generic HTTP `404`, `5xx`/`IOException`, or truncated paging set `context.succeeded = false` and skip `softDeleteMissing` so live clusters are never wrongly marked deleted.
 
 #### Pagination & Scrape Completeness
 Every list call is fully paged so no resource is missed. This matters for correctness, not just coverage: after a successful scrape, `softDeleteMissing` soft-deletes every resource that was not returned, so a truncated listing would wrongly mark live resources as deleted.
@@ -216,9 +216,9 @@ All scraper jobs and backend domain services adhere to uniform coding, quality, 
 - **Staggered Startup Delays**: Scrapers configure staggered startup delays (`stackit.*.delay` spanning `0s` to `5m`) so scrapers start predictably without competing for network I/O or CPU, while respecting dependency order (e.g. Compute runs before Disks and Public IPs; VPCs run before SKE).
 - **HTTP Client & Service Account Key Caching**: `StackitSdkConfig` caches parsed service account JSON credentials to eliminate repeated disk I/O. Outbound OkHttp calls share a single centralized client instance with connection pooling, 15s connect, 30s read/write, and 60s call timeouts.
 - **Operational Progress (`INFO`)**: Scraping phase transitions (start, project discovery, completion), target database type and region dispatch, and counts of scraped resources per service and project are logged at `INFO` level.
-- **Permission Denials (`WARN`)**: When encountering HTTP `401` or `403` (Unauthorized, Forbidden) for any target project or region, scrapers log a structured warning including the project ID, region, and error payload. The failure is isolated—the scraper continues processing remaining projects.
-- **Sanitized Diagnostic Logging**: Upstream HTTP error response bodies captured in the `AccessIssueRegistry` are automatically scrubbed and truncated to a maximum of 500 characters to prevent log pollution and shield sensitive headers or auth tokens.
-- **Absent / Unactivated Services (`INFO`)**: When a project does not have an optional service enabled (HTTP 404 Not Found), scrapers log the event as standard `INFO` without triggering warnings.
+- **Permission Denials (`WARN`)**: When encountering HTTP `401` or `403` (Unauthorized, Forbidden — excluding explicit HTTP `403` "Service not enabled" responses) for any target project or region, scrapers log a structured warning including the project ID, region, and sanitized error payload via `StackitConstants.cleanErrorMessage(...)`, and record the failure in `AccessIssueRegistry`. The failure is isolated—the scraper continues processing remaining projects.
+- **Sanitized Diagnostic Logging**: `StackitConstants.cleanErrorMessage(...)` (both `String` and `Throwable` overloads, including SDK `ApiException` response bodies) strips multiline HTTP response header blocks, redacts auth tokens/secrets, and truncates upstream error strings to a maximum of 500 characters across both scraper application logs and `AccessIssueRegistry`.
+- **Disabled / Unactivated Services (`DEBUG` / `INFO`)**: `StackitConstants.isServiceDisabled(...)` matches only explicit HTTP `403` "Service not enabled" / "servicenotenabled" / "not enabled" responses and explicit structured STACKIT HTTP `404` SDK `ApiException` payloads (`"project.not_found"` for Object Storage v2 and `"resource not found: project"` for IaaS v2). Matching regions are logged at `DEBUG` or `INFO` without raising warnings, recorded as `SERVICE_NOT_ENABLED`, and allow clean `softDeleteMissing` (see [ADR-0003](../docs/adr/0003-access-status-service-not-enabled.md)). Bare or generic HTTP `404` responses are treated as failures (logged at `WARN`, skipping `softDeleteMissing`).
 - **Exception Catch Blocks (`WARN` / `ERROR`)**: All catch blocks across scrapers and SDK initialization strictly log at `WARN` or `ERROR` level (never `INFO`) to guarantee visibility of caught exceptions and fallback execution paths.
 
 ---
@@ -328,7 +328,7 @@ Retrieves a specific resource entity by its database UUID.
 Returns cached current-month expenditure aggregated per project and organization in EUR, populated by the scheduled `BillingResourceScraper`.
 
 ### `GET /resources/access-issues`
-Returns consolidated access issues summary, Project × Resource Type status matrix, and active permission issue records with diagnostic error messages.
+Returns consolidated access issues summary, Project × Resource Type status matrix with per-region access statuses (`ACCESSIBLE`, `ACCESS_DENIED`, `SERVICE_NOT_ENABLED`, `NOT_CHECKED`), and active permission issue records with sanitized diagnostic error messages (see [ADR-0003](../docs/adr/0003-access-status-service-not-enabled.md)).
 
 ### Authentication Endpoints (`/auth/*`)
 When `STACKIT_AUTH_ENABLED=true`, `AuthRequestFilter` rejects unauthenticated `/resources`, `/resources/**`, and `/mcp` requests with JSON `401 Unauthorized` (`{"error":"Authentication required"}`), while both cookie BFF sessions and `Authorization: Bearer <jwt>` headers are accepted (`ApplicationType.HYBRID`). Unauthenticated `/mcp` responses additionally carry `WWW-Authenticate: Bearer resource_metadata="<public-base-url>/.well-known/oauth-protected-resource/mcp"` (RFC 9728); `/resources/**` responses are unchanged.

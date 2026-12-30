@@ -117,17 +117,17 @@ public class NetworkResourceScraper {
                     }
                 }
             } catch (final Exception e) {
-                final String msg = e.getMessage() != null ? e.getMessage() : "";
+                final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
                 accessibleRegions.remove(region);
                 if (StackitConstants.isServiceDisabled(e)) {
-                    log.debug("ALB not enabled for project {} in region {}: {}", projectIdStr, region, msg);
+                    log.debug("ALB not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     disabledRegions.add(region);
-                } else if (StackitConstants.isPermissionIssue(msg)) {
-                    log.warn("Permission denied accessing ALB resources for project {} in region {}: {}", projectIdStr, region, msg);
+                } else if (StackitConstants.isPermissionIssue(e)) {
+                    log.warn("Permission denied accessing ALB resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     allRegionsSucceeded = false;
-                    deniedRegions.put(region, StackitConstants.cleanErrorMessage(e));
+                    deniedRegions.put(region, cleanedMsg);
                 } else {
-                    log.warn("Failed to scrape ALB resources for project {} in region {}: {}", projectIdStr, region, e.getMessage());
+                    log.warn("Failed to scrape ALB resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     allRegionsSucceeded = false;
                 }
             }

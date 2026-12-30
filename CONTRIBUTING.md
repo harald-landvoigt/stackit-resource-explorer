@@ -55,9 +55,10 @@ docker compose up -d --build
 - **Cognitive Complexity (< 15)**: Keep every method below Cognitive Complexity 15 (SonarLint `java:S3776`) by extracting cohesive, single-responsibility helpers.
 - **Immutability**: Declare `final` on method parameters and local variables that are not reassigned.
 - **Structured Logging**:
-  - Log operational progress and HTTP `404` / disabled optional services at `INFO` level.
-  - Log HTTP `401` / `403` permission denials at `WARN` level and record them in `AccessIssueRegistry`.
-  - Never demote exception catch blocks to `INFO`; log unexpected failures at `WARN` or `ERROR` level.
+  - Log operational progress at `INFO` level. Log explicitly disabled optional services detected via `StackitConstants.isServiceDisabled(e)` (HTTP `403` `"Service not enabled"` or structured STACKIT HTTP `404` project-not-enabled payloads `project.not_found` / `resource not found: project`, see [ADR-0003](docs/adr/0003-access-status-service-not-enabled.md)) at `DEBUG` or `INFO` level without raising warnings; bare or generic HTTP `404` responses are treated as unexpected failures.
+  - Log HTTP `401` / `403` permission denials (excluding explicit `"Service not enabled"` responses) at `WARN` level and record them in `AccessIssueRegistry`.
+  - Always sanitize upstream SDK/REST exceptions with `StackitConstants.cleanErrorMessage(e)` before logging so multiline HTTP response headers and tokens are never written to logs.
+  - Never demote unexpected exception catch blocks to `INFO`; log unexpected failures at `WARN` or `ERROR` level.
 - **Exhaustive Pagination & Safe Soft-Deletion**: Always follow API pagination to completion with loop and safety-limit guards. Only invoke `StackitResourceRepository.softDeleteMissing(...)` when a project scrape completes cleanly without permission errors, transient `5xx`/`IOException` failures, or truncated paging.
 - **Scheduling & Concurrency**: Annotate scheduled scrapers with `concurrentExecution = Scheduled.ConcurrentExecution.SKIP`, guard execution with an `AtomicBoolean`, and assign staggered startup delays (`stackit.*.delay`).
 - **Database Schema Integrity**: Add schema changes as versioned Flyway migrations under `backend/src/main/resources/db/migration/`. Hibernate ORM runs in `validate` mode with `quarkus.flyway.baseline-on-migrate=false`.

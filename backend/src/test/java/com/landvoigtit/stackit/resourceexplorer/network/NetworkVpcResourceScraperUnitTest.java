@@ -192,4 +192,43 @@ public class NetworkVpcResourceScraperUnitTest {
         verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, "eu01");
         verify(accessIssueRegistry, never()).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, "eu02");
     }
+
+    @Test
+    public void testStructured404ProjectNotFoundInEu02RegistersServiceNotEnabledAndAllowsSoftDelete() throws Exception {
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final UUID eu01Id = UUID.randomUUID();
+        final Network eu01Network = new Network();
+        eu01Network.setId(eu01Id);
+        eu01Network.setName("vpc-eu01");
+        final NetworkListResponse eu01Response = new NetworkListResponse();
+        eu01Response.setItems(List.of(eu01Network));
+
+        final ApiException iaasProjectNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"code\":404,\"msg\":\"resource not found: project\"}");
+        when(iaasApi.listNetworks(eq(PROJECT_ID), eq("eu01"), isNull())).thenReturn(eu01Response);
+        when(iaasApi.listNetworks(eq(PROJECT_ID), eq("eu02"), isNull())).thenThrow(iaasProjectNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, "eu01");
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, "eu02");
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(repository, times(1)).softDeleteMissing(eq(StackitConstants.RESOURCE_TYPE_NETWORK_VPC), eq(PROJECT_ID.toString()), eq(List.of(eu01Id.toString())));
+    }
+
+    @Test
+    public void testGeneric404BodyIsNotServiceNotEnabled() throws Exception {
+        final ApiException genericNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"msg\":\"not found\"}");
+        when(iaasApi.listNetworks(eq(PROJECT_ID), eq("eu01"), isNull()))
+                .thenThrow(genericNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
+    }
 }

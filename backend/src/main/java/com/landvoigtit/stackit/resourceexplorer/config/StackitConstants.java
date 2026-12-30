@@ -1,6 +1,7 @@
 package com.landvoigtit.stackit.resourceexplorer.config;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Centralized constant definitions for STACKIT API endpoints, resource types, and default configuration values.
@@ -334,9 +335,10 @@ public final class StackitConstants {
 
     /**
      * Checks if an error message explicitly indicates that a service is not enabled / disabled in a project or region.
-     * Only explicit "Service not enabled" / "not enabled" phrasing (as returned with HTTP 403) counts.
-     * Generic 404 "not found" / "project.not_found" responses do NOT count: SDK list calls can raise a 404
-     * ApiException for reasons other than "service not enabled", so they must not be misclassified as disabled.
+     * Only explicit "Service not enabled" / "not enabled" phrasing (as returned with HTTP 403) counts here.
+     * Bare or generic 404 "not found" messages do NOT count; structured HTTP 404 "project not found" payloads
+     * returned by STACKIT Object Storage v2 and IaaS v2 are matched only by {@link #isServiceDisabled(Throwable)}
+     * when accompanied by HTTP status 404.
      *
      * @param msg the error message
      * @return true if the message explicitly indicates a disabled/inactive service
@@ -345,7 +347,7 @@ public final class StackitConstants {
         if (msg == null || msg.isBlank()) {
             return false;
         }
-        final String lower = msg.toLowerCase();
+        final String lower = msg.toLowerCase(Locale.ROOT);
         return lower.contains("service not enabled")
                 || lower.contains("servicenotenabled")
                 || lower.contains("not enabled");
@@ -353,8 +355,14 @@ public final class StackitConstants {
 
     /**
      * Checks if a Throwable indicates that a service is not enabled / disabled in a project or region.
-     * Distinguishes REST-API HTTP 403 "Service not enabled" from SDK 404 ApiExceptions: an SDK 404 is
-     * never treated as "service not enabled", because SDK list calls can 404 for other reasons.
+     * Matches:
+     * <ul>
+     *   <li>Explicit HTTP 403 "Service not enabled" / "servicenotenabled" / "not enabled" responses.</li>
+     *   <li>Explicit structured STACKIT HTTP 404 "project not enabled" SDK {@code ApiException} payloads:
+     *       Object Storage v2 ({@code "project.not_found"}) and IaaS v2 ({@code "resource not found: project"}).</li>
+     * </ul>
+     * Bare/empty HTTP 404 responses and unrelated 404 payloads (e.g. {@code "not found"} or {@code "bucket not found"})
+     * return {@code false} to avoid false positives.
      *
      * @param t the throwable
      * @return true if the throwable indicates a disabled/inactive service
@@ -364,17 +372,7 @@ public final class StackitConstants {
             return false;
         }
         if (t instanceof cloud.stackit.sdk.core.exception.ApiException apiEx) {
-            // SDK 404 is not a "service not enabled" signal (REST returns 403 with "Service not enabled")
-            if (apiEx.getCode() == 404) {
-                return false;
-            }
-            if (isServiceDisabled(apiEx.getResponseBody()) || isServiceDisabled(apiEx.getMessage())) {
-                return true;
-            }
-            if (apiEx.getCause() != null && apiEx.getCause() != apiEx) {
-                return isServiceDisabled(apiEx.getCause());
-            }
-            return false;
+            return isApiExceptionServiceDisabled(apiEx);
         }
         if (isServiceDisabled(t.getMessage())) {
             return true;
@@ -383,6 +381,26 @@ public final class StackitConstants {
             return isServiceDisabled(t.getCause());
         }
         return false;
+    }
+
+    private static boolean isApiExceptionServiceDisabled(final cloud.stackit.sdk.core.exception.ApiException apiEx) {
+        if (apiEx.getCode() == 404) {
+            return isStructuredProjectNotFound(apiEx.getResponseBody())
+                    || isStructuredProjectNotFound(apiEx.getMessage());
+        }
+        if (isServiceDisabled(apiEx.getResponseBody()) || isServiceDisabled(apiEx.getMessage())) {
+            return true;
+        }
+        return apiEx.getCause() != null && apiEx.getCause() != apiEx && isServiceDisabled(apiEx.getCause());
+    }
+
+    private static boolean isStructuredProjectNotFound(final String payload) {
+        if (payload == null || payload.isBlank()) {
+            return false;
+        }
+        final String lower = payload.toLowerCase(Locale.ROOT);
+        return lower.contains("project.not_found")
+                || lower.contains("resource not found: project");
     }
 
     /**
@@ -496,7 +514,7 @@ public final class StackitConstants {
             final int code = apiEx.getCode();
             final String body = apiEx.getResponseBody();
             if (body != null && !body.isBlank() && !"null".equalsIgnoreCase(body.trim())) {
-                return "HTTP " + code + ": " + body.trim();
+                return cleanErrorMessage("HTTP " + code + ": " + body.trim());
             }
             if (code > 0) {
                 final String cleaned = cleanErrorMessage(apiEx.getMessage());
