@@ -1,7 +1,7 @@
 package com.landvoigtit.stackit.resourceexplorer.compute;
 
-import cloud.stackit.sdk.iaas.v1api.model.Server;
-import cloud.stackit.sdk.iaas.v1api.model.ServerNetwork;
+import cloud.stackit.sdk.iaas.v2api.model.Server;
+import cloud.stackit.sdk.iaas.v2api.model.ServerNetwork;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import org.junit.jupiter.api.Test;
 

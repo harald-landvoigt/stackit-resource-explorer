@@ -1,8 +1,11 @@
 package com.landvoigtit.stackit.resourceexplorer;
 
-import cloud.stackit.sdk.iaas.v1api.model.Server;
-import cloud.stackit.sdk.iaas.v1api.model.Network;
-import cloud.stackit.sdk.iaas.v1api.model.Volume;
+import cloud.stackit.sdk.iaas.v2api.model.BootVolume;
+import cloud.stackit.sdk.iaas.v2api.model.Network;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkIPv4;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkIPv6;
+import cloud.stackit.sdk.iaas.v2api.model.Server;
+import cloud.stackit.sdk.iaas.v2api.model.Volume;
 import cloud.stackit.sdk.objectstorage.v2api.model.Bucket;
 import cloud.stackit.sdk.alb.v2api.model.LoadBalancer;
 import cloud.stackit.sdk.resourcemanager.v0api.model.Member;
@@ -30,7 +33,7 @@ public class DomainMappersTest {
     public final void testComputeMapping() {
         final UUID srvId = UUID.randomUUID();
         final UUID bootVolId = UUID.randomUUID();
-        final cloud.stackit.sdk.iaas.v1api.model.BootVolume bootVol = new cloud.stackit.sdk.iaas.v1api.model.BootVolume(bootVolId);
+        final BootVolume bootVol = new BootVolume(bootVolId);
         bootVol.setDeleteOnTermination(true);
 
         final Server server = new Server(
@@ -110,13 +113,17 @@ public class DomainMappersTest {
 
     @Test
     public final void testNetworkVpcMapping() {
+        final NetworkIPv4 ipv4 = new NetworkIPv4("198.51.100.10");
+        ipv4.setPrefixes(List.of("192.168.0.0/16"));
+        ipv4.setGateway("192.168.0.1");
+        ipv4.setNameservers(List.of("1.1.1.1", "8.8.8.8"));
+
         final Network network = new Network();
         final UUID netId = UUID.randomUUID();
-        network.setNetworkId(netId);
+        network.setId(netId);
         network.setName("prod-vpc");
-        network.setState("ACTIVE");
-        network.setPrefixes(List.of("192.168.0.0/16"));
-        network.setGateway("192.168.0.1");
+        network.setStatus("ACTIVE");
+        network.setIpv4(ipv4);
         network.setRouted(true);
 
         final NetworkVpcResourceDto dto = NetworkVpcResourceMapper.mapToDto(network);
@@ -126,6 +133,8 @@ public class DomainMappersTest {
         assertEquals("ACTIVE", dto.getStatus());
         assertEquals(List.of("192.168.0.0/16"), dto.getPrefixes());
         assertEquals("192.168.0.1", dto.getGateway());
+        assertEquals("198.51.100.10", dto.getPublicIp());
+        assertEquals(List.of("1.1.1.1", "8.8.8.8"), dto.getNameservers());
         assertTrue(dto.getRouted());
 
         final StackitEntity entity = NetworkVpcResourceMapper.mapToEntity(dto);
@@ -137,6 +146,36 @@ public class DomainMappersTest {
         assertEquals("ACTIVE", entity.getStatus());
         assertNotNull(entity.getData());
         assertEquals(List.of("192.168.0.0/16"), entity.getData().get("prefixes"));
+        assertEquals("192.168.0.1", entity.getData().get("gateway"));
+        assertEquals("198.51.100.10", entity.getData().get("publicIp"));
+        assertEquals(List.of("1.1.1.1", "8.8.8.8"), entity.getData().get("nameservers"));
+    }
+
+    @Test
+    public final void testNetworkVpcDualStackMappingAndFallbackGateway() {
+        final NetworkIPv4 ipv4 = new NetworkIPv4();
+        ipv4.setPrefixes(List.of("10.0.0.0/24"));
+        ipv4.setNameservers(List.of("1.1.1.1"));
+
+        final NetworkIPv6 ipv6 = new NetworkIPv6();
+        ipv6.setPrefixes(List.of("2001:db8::/64"));
+        ipv6.setGateway("2001:db8::1");
+        ipv6.setNameservers(List.of("2606:4700:4700::1111"));
+
+        final Network network = new Network();
+        final UUID netId = UUID.randomUUID();
+        network.setId(netId);
+        network.setName("dual-stack-vpc");
+        network.setStatus("ACTIVE");
+        network.setIpv4(ipv4);
+        network.setIpv6(ipv6);
+
+        final NetworkVpcResourceDto dto = NetworkVpcResourceMapper.mapToDto(network);
+        assertNotNull(dto);
+        assertEquals(List.of("10.0.0.0/24", "2001:db8::/64"), dto.getPrefixes());
+        assertEquals("2001:db8::1", dto.getGateway());
+        assertEquals(List.of("1.1.1.1", "2606:4700:4700::1111"), dto.getNameservers());
+        assertNull(dto.getPublicIp());
     }
 
     @Test

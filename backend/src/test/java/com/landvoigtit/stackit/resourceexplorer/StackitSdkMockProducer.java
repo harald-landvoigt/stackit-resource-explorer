@@ -7,15 +7,16 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okhttp3.MediaType;
 import okhttp3.Protocol;
-import cloud.stackit.sdk.iaas.v1api.api.IaasApi;
-import cloud.stackit.sdk.iaas.v1api.model.Server;
-import cloud.stackit.sdk.iaas.v1api.model.ServerListResponse;
-import cloud.stackit.sdk.iaas.v1api.model.Network;
-import cloud.stackit.sdk.iaas.v1api.model.NetworkListResponse;
-import cloud.stackit.sdk.iaas.v1api.model.Volume;
-import cloud.stackit.sdk.iaas.v1api.model.VolumeListResponse;
-import cloud.stackit.sdk.iaas.v1api.model.PublicIp;
-import cloud.stackit.sdk.iaas.v1api.model.PublicIpListResponse;
+import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
+import cloud.stackit.sdk.iaas.v2api.model.Network;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkIPv4;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkListResponse;
+import cloud.stackit.sdk.iaas.v2api.model.PublicIp;
+import cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse;
+import cloud.stackit.sdk.iaas.v2api.model.Server;
+import cloud.stackit.sdk.iaas.v2api.model.ServerListResponse;
+import cloud.stackit.sdk.iaas.v2api.model.Volume;
+import cloud.stackit.sdk.iaas.v2api.model.VolumeListResponse;
 import cloud.stackit.sdk.alb.v2api.api.AlbApi;
 import cloud.stackit.sdk.alb.v2api.model.LoadBalancer;
 import cloud.stackit.sdk.alb.v2api.model.ListLoadBalancersResponse;
@@ -102,99 +103,124 @@ public class StackitSdkMockProducer {
         }
     }
 
+    public static final UUID MOCK_EU01_SERVER_ID = UUID.fromString("22222222-1111-1111-1111-111111111111");
+    public static final UUID MOCK_EU02_SERVER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     public static final UUID MOCK_VOLUME_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    public static final UUID MOCK_EU02_VOLUME_ID = UUID.fromString("11111111-2222-3333-4444-666666666666");
+    public static final UUID MOCK_EU01_NETWORK_ID = UUID.fromString("33333333-1111-1111-1111-111111111111");
+    public static final UUID MOCK_EU02_NETWORK_ID = UUID.fromString("33333333-2222-2222-2222-222222222222");
     public static final UUID MOCK_PUBLIC_IP_ID = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     public static final UUID MOCK_EU02_PUBLIC_IP_ID = UUID.fromString("72bc8888-15d2-4652-a039-7275b7819536");
 
-    public static class MockIaasV2Api extends cloud.stackit.sdk.iaas.v2api.api.IaasApi {
+    public static class MockIaasV2Api extends IaasApi {
         public MockIaasV2Api() throws IOException {
             super(mockConfig);
         }
 
         @Override
-        public cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse listPublicIPs(final UUID projectId, final String area, final String labelSelector) {
-            final cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse resp = new cloud.stackit.sdk.iaas.v2api.model.PublicIpListResponse();
-            if ("eu01".equalsIgnoreCase(area)) {
-                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(null, MOCK_PUBLIC_IP_ID, "193.148.160.10", null);
-                ip.setNetworkInterface(null); // Unattached by default
-                resp.setItems(List.of(ip));
-            } else if ("eu02".equalsIgnoreCase(area)) {
-                final cloud.stackit.sdk.iaas.v2api.model.PublicIp ip = new cloud.stackit.sdk.iaas.v2api.model.PublicIp(null, MOCK_EU02_PUBLIC_IP_ID, "9.206.3.64", null);
-                ip.setNetworkInterface(null); // Unattached by default
-                resp.setItems(List.of(ip));
+        public ServerListResponse listServers(final UUID projectId, final String region, final Boolean detail, final String labelSelector) {
+            final ServerListResponse resp = new ServerListResponse();
+            if ("eu01".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockServer(MOCK_EU01_SERVER_ID, "mock-vm-eu01", "eu01-1")));
+            } else if ("eu02".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockServer(MOCK_EU02_SERVER_ID, "mock-vm-eu02", "eu02-1")));
             } else {
                 resp.setItems(List.of());
             }
             return resp;
         }
-    }
 
-    public static class MockIaasApi extends IaasApi {
-        public MockIaasApi() throws IOException {
-            super(mockConfig);
-        }
-        @Override
-        public ServerListResponse listServers(final UUID projectId, final Boolean detail, final String cursor) {
-            final ServerListResponse resp = new ServerListResponse();
+        private Server createMockServer(final UUID serverId, final String name, final String availabilityZone) {
             final Server s = new Server(
-                java.time.OffsetDateTime.now(),
-                null,
-                UUID.randomUUID(),
-                null,
-                null,
-                null,
-                "RUNNING",
-                "RUNNING",
-                java.time.OffsetDateTime.now()
+                    java.time.OffsetDateTime.now(),
+                    null,
+                    serverId,
+                    null,
+                    null,
+                    null,
+                    "RUNNING",
+                    "RUNNING",
+                    java.time.OffsetDateTime.now()
             );
-            s.setName("mock-vm");
+            s.setName(name);
             s.setMachineType("g1.small");
+            s.setAvailabilityZone(availabilityZone);
             s.setImageId(UUID.randomUUID());
-            resp.setItems(List.of(s));
-            return resp;
+            return s;
         }
 
         @Override
-        public NetworkListResponse listNetworks(final UUID projectId, final String cursor) {
+        public NetworkListResponse listNetworks(final UUID projectId, final String region, final String labelSelector) {
             final NetworkListResponse resp = new NetworkListResponse();
-            final Network n = new Network();
-            n.setNetworkId(UUID.randomUUID());
-            n.setName("mock-network");
-            n.setState("ACTIVE");
-            n.setPrefixes(List.of("10.0.0.0/24"));
-            n.setGateway("10.0.0.1");
-            n.setRouted(true);
-            resp.setItems(List.of(n));
+            if ("eu01".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockNetwork(MOCK_EU01_NETWORK_ID, "mock-network-eu01", "10.0.0.0/24", "10.0.0.1")));
+            } else if ("eu02".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockNetwork(MOCK_EU02_NETWORK_ID, "mock-network-eu02", "10.1.0.0/24", "10.1.0.1")));
+            } else {
+                resp.setItems(List.of());
+            }
             return resp;
         }
 
+        private Network createMockNetwork(final UUID networkId, final String name, final String prefix, final String gateway) {
+            final NetworkIPv4 ipv4 = new NetworkIPv4();
+            ipv4.setPrefixes(List.of(prefix));
+            ipv4.setGateway(gateway);
+
+            final Network n = new Network();
+            n.setId(networkId);
+            n.setName(name);
+            n.setStatus("ACTIVE");
+            n.setIpv4(ipv4);
+            n.setRouted(true);
+            return n;
+        }
+
         @Override
-        public VolumeListResponse listVolumes(final UUID projectId, final String cursor) {
+        public VolumeListResponse listVolumes(final UUID projectId, final String region, final String labelSelector) {
             final VolumeListResponse resp = new VolumeListResponse();
+            if ("eu01".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockVolume(MOCK_VOLUME_ID, "mock-volume-eu01", "eu01-1")));
+            } else if ("eu02".equalsIgnoreCase(region)) {
+                resp.setItems(List.of(createMockVolume(MOCK_EU02_VOLUME_ID, "mock-volume-eu02", "eu02-1")));
+            } else {
+                resp.setItems(List.of());
+            }
+            return resp;
+        }
+
+        private Volume createMockVolume(final UUID volumeId, final String name, final String availabilityZone) {
             final Volume v = new Volume(
-                java.time.OffsetDateTime.now(),
-                false,
-                MOCK_VOLUME_ID,
-                null,
-                null,
-                "AVAILABLE",
-                java.time.OffsetDateTime.now()
+                    java.time.OffsetDateTime.now(),
+                    false,
+                    volumeId,
+                    null,
+                    null,
+                    "AVAILABLE",
+                    java.time.OffsetDateTime.now()
             );
-            v.setName("mock-volume");
+            v.setName(name);
             v.setSize(20L);
             v.setPerformanceClass("storage_premium_perf1");
-            v.setAvailabilityZone("eu01-1");
+            v.setAvailabilityZone(availabilityZone);
             v.setBootable(false);
-            resp.setItems(List.of(v));
-            return resp;
+            return v;
         }
 
         @Override
-        public PublicIpListResponse listPublicIPs(final UUID projectId, final String labelSelector) {
+        public PublicIpListResponse listPublicIPs(final UUID projectId, final String region, final String labelSelector) {
             final PublicIpListResponse resp = new PublicIpListResponse();
-            final PublicIp ip = new PublicIp(null, MOCK_PUBLIC_IP_ID, "193.148.160.10", null);
-            ip.setNetworkInterface(null); // Unattached by default
-            resp.setItems(List.of(ip));
+            if ("eu01".equalsIgnoreCase(region)) {
+                final PublicIp ip = new PublicIp(null, MOCK_PUBLIC_IP_ID, "193.148.160.10", null);
+                ip.setNetworkInterface(null); // Unattached by default
+                resp.setItems(List.of(ip));
+            } else if ("eu02".equalsIgnoreCase(region)) {
+                final PublicIp ip = new PublicIp(null, MOCK_EU02_PUBLIC_IP_ID, "9.206.3.64", null);
+                ip.setNetworkInterface(null); // Unattached by default
+                resp.setItems(List.of(ip));
+            } else {
+                resp.setItems(List.of());
+            }
             return resp;
         }
     }
@@ -324,13 +350,7 @@ public class StackitSdkMockProducer {
 
     @Produces
     @Singleton
-    public IaasApi iaasApi() throws IOException {
-        return new MockIaasApi();
-    }
-
-    @Produces
-    @Singleton
-    public cloud.stackit.sdk.iaas.v2api.api.IaasApi iaasV2Api() throws IOException {
+    public IaasApi iaasV2Api() throws IOException {
         return new MockIaasV2Api();
     }
 

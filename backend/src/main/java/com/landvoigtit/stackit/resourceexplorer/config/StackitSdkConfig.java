@@ -2,7 +2,7 @@ package com.landvoigtit.stackit.resourceexplorer.config;
 
 import cloud.stackit.sdk.core.KeyFlowAuthenticator;
 import cloud.stackit.sdk.core.config.CoreConfiguration;
-import cloud.stackit.sdk.iaas.v1api.api.IaasApi;
+import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
 import cloud.stackit.sdk.alb.v2api.api.AlbApi;
 import cloud.stackit.sdk.objectstorage.v2api.api.ObjectStorageApi;
 import cloud.stackit.sdk.resourcemanager.v0api.api.ResourceManagerApi;
@@ -26,7 +26,6 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 @ApplicationScoped
 @Slf4j
@@ -76,7 +75,6 @@ public class StackitSdkConfig {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private volatile ResilientKeyFlowAuthenticator authenticator;
-    private final ConcurrentHashMap<String, IaasApi> regionalIaasApis = new ConcurrentHashMap<>();
 
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(30);
@@ -274,44 +272,6 @@ public class StackitSdkConfig {
         return discoveryCacheTtl != null ? discoveryCacheTtl : Duration.ofMinutes(10);
     }
 
-    public void registerRegionalIaasApi(final String region, final IaasApi api) {
-        if (region != null && !region.isBlank() && api != null) {
-            regionalIaasApis.put(region.trim().toLowerCase(), api);
-        }
-    }
-
-    public IaasApi iaasApiForRegion(final String region) {
-        return iaasApiForRegion(region, null);
-    }
-
-    public IaasApi iaasApiForRegion(final String region, final IaasApi defaultApi) {
-        if (region == null || region.isBlank()) {
-            if (defaultApi != null) {
-                return defaultApi;
-            }
-            final CoreConfiguration config = coreConfiguration();
-            return iaasApi(okHttpClient(config), config);
-        }
-        final String trimmed = region.trim().toLowerCase();
-        if (regionalIaasApis.containsKey(trimmed)) {
-            return regionalIaasApis.get(trimmed);
-        }
-        if (defaultApi != null && defaultApi.getClass().getName().contains("Mock")) {
-            return defaultApi;
-        }
-        return regionalIaasApis.computeIfAbsent(trimmed, r -> {
-            try {
-                final CoreConfiguration config = coreConfiguration();
-                final OkHttpClient client = okHttpClient(config);
-                final IaasApi api = new IaasApi(client, config);
-                api.setCustomBaseUrl("https://iaas.api." + r + ".stackit.cloud");
-                return api;
-            } catch (final IOException e) {
-                throw new IllegalStateException("Failed to initialize regional IaasApi for region " + r, e);
-            }
-        });
-    }
-
     public String getMembersUrl(final String projectId) {
         return StackitConstants.formatMembersUrl(getAuthorizationApiUrl(), projectId);
     }
@@ -461,19 +421,9 @@ public class StackitSdkConfig {
 
     @Produces
     @Singleton
-    public IaasApi iaasApi(final OkHttpClient httpClient, final CoreConfiguration config) {
+    public IaasApi iaasV2Api(final OkHttpClient httpClient, final CoreConfiguration config) {
         try {
             return new IaasApi(httpClient, config);
-        } catch (final IOException e) {
-            throw new IllegalStateException("Failed to initialize IaasApi", e);
-        }
-    }
-
-    @Produces
-    @Singleton
-    public cloud.stackit.sdk.iaas.v2api.api.IaasApi iaasV2Api(final OkHttpClient httpClient, final CoreConfiguration config) {
-        try {
-            return new cloud.stackit.sdk.iaas.v2api.api.IaasApi(httpClient, config);
         } catch (final IOException e) {
             throw new IllegalStateException("Failed to initialize Iaas v2 Api", e);
         }
