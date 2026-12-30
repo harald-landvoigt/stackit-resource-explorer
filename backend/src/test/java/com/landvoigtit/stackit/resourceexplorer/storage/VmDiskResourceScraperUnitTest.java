@@ -1,24 +1,28 @@
 package com.landvoigtit.stackit.resourceexplorer.storage;
 
 import cloud.stackit.sdk.core.exception.ApiException;
-import cloud.stackit.sdk.iaas.v1api.api.IaasApi;
-import cloud.stackit.sdk.iaas.v1api.model.Volume;
-import cloud.stackit.sdk.iaas.v1api.model.VolumeListResponse;
+import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
+import cloud.stackit.sdk.iaas.v2api.model.Volume;
+import cloud.stackit.sdk.iaas.v2api.model.VolumeListResponse;
 import cloud.stackit.sdk.resourcemanager.v0api.model.Project;
 import com.landvoigtit.stackit.resourceexplorer.StackitProjectDiscoveryService;
 import com.landvoigtit.stackit.resourceexplorer.access.AccessIssueRegistry;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitSdkConfig;
+import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitResourceRepository;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -45,7 +49,6 @@ public class VmDiskResourceScraperUnitTest {
         accessIssueRegistry = mock(AccessIssueRegistry.class);
 
         when(sdkConfig.getRegions()).thenReturn(List.of("eu01"));
-        when(sdkConfig.iaasApiForRegion(anyString(), any())).thenReturn(iaasApi);
 
         final Project project = new Project();
         project.setProjectId(PROJECT_ID);
@@ -70,7 +73,7 @@ public class VmDiskResourceScraperUnitTest {
     @Test
     public void testDisabledServiceRegistersServiceNotEnabled() throws Exception {
         final ApiException disabledException = new ApiException(403, "403 Forbidden: {\"message\":\"Service not enabled\"}");
-        when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull()))
                 .thenThrow(disabledException);
 
         scraper.scrape();
@@ -83,7 +86,7 @@ public class VmDiskResourceScraperUnitTest {
     @Test
     public void testSdk404NotFoundIsNotServiceNotEnabled() throws Exception {
         final ApiException notFoundException = new ApiException(404, "404 Not Found");
-        when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull()))
                 .thenThrow(notFoundException);
 
         scraper.scrape();
@@ -91,12 +94,13 @@ public class VmDiskResourceScraperUnitTest {
         verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
         verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
     }
 
     @Test
     public void testTruePermissionDeniedRegistersFailure() throws Exception {
         final ApiException forbiddenException = new ApiException(403, "403 Forbidden: User lacks volume.admin permission");
-        when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull()))
                 .thenThrow(forbiddenException);
 
         scraper.scrape();
@@ -110,6 +114,7 @@ public class VmDiskResourceScraperUnitTest {
                 contains("User lacks volume.admin permission")
         );
         verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
     }
 
     @Test
@@ -119,7 +124,7 @@ public class VmDiskResourceScraperUnitTest {
         final VolumeListResponse response = new VolumeListResponse();
         response.setItems(List.of(volume));
 
-        when(iaasApi.listVolumes(eq(PROJECT_ID), any()))
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull()))
                 .thenReturn(response);
 
         scraper.scrape();
@@ -127,5 +132,60 @@ public class VmDiskResourceScraperUnitTest {
         verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
         verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_VMDISKS), eq("eu01"));
         verify(repository, atLeastOnce()).persistOrUpdate(any());
+    }
+
+    @Test
+    public void testMultiRegionScrapeCallsSoftDeleteMissing() throws Exception {
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final UUID eu01Id = UUID.randomUUID();
+        final Volume eu01Volume = new Volume(null, null, eu01Id, null, null, "AVAILABLE", null);
+        eu01Volume.setName("disk-eu01");
+        final VolumeListResponse eu01Response = new VolumeListResponse();
+        eu01Response.setItems(List.of(eu01Volume));
+
+        final UUID eu02Id = UUID.randomUUID();
+        final Volume eu02Volume = new Volume(null, null, eu02Id, null, null, "AVAILABLE", null);
+        eu02Volume.setName("disk-eu02");
+        final VolumeListResponse eu02Response = new VolumeListResponse();
+        eu02Response.setItems(List.of(eu02Volume));
+
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull())).thenReturn(eu01Response);
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu02"), isNull())).thenReturn(eu02Response);
+
+        scraper.scrape();
+
+        final ArgumentCaptor<StackitEntity> entityCaptor = ArgumentCaptor.forClass(StackitEntity.class);
+        verify(repository, times(2)).persistOrUpdate(entityCaptor.capture());
+        final List<String> regions = entityCaptor.getAllValues().stream().map(StackitEntity::getRegion).toList();
+        assertEquals(List.of("eu01", "eu02"), regions);
+
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<List<String>> idsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(repository, times(1)).softDeleteMissing(eq(StackitConstants.RESOURCE_TYPE_VMDISKS), eq(PROJECT_ID.toString()), idsCaptor.capture());
+        assertTrue(idsCaptor.getValue().containsAll(List.of(eu01Id.toString(), eu02Id.toString())));
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu01");
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu02");
+    }
+
+    @Test
+    public void testPartialRegionFailureSkipsSoftDeleteMissing() throws Exception {
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final Volume eu01Volume = new Volume(null, null, UUID.randomUUID(), null, null, "AVAILABLE", null);
+        eu01Volume.setName("disk-eu01");
+        final VolumeListResponse eu01Response = new VolumeListResponse();
+        eu01Response.setItems(List.of(eu01Volume));
+
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull())).thenReturn(eu01Response);
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu02"), isNull()))
+                .thenThrow(new ApiException(500, "Internal Server Error"));
+
+        scraper.scrape();
+
+        verify(repository, times(1)).persistOrUpdate(any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu01");
+        verify(accessIssueRegistry, never()).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu02");
     }
 }

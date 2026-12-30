@@ -1,11 +1,13 @@
 package com.landvoigtit.stackit.resourceexplorer.network;
 
-import cloud.stackit.sdk.iaas.v1api.api.IaasApi;
-import cloud.stackit.sdk.iaas.v1api.model.Network;
-import cloud.stackit.sdk.iaas.v1api.model.NetworkListResponse;
+import cloud.stackit.sdk.iaas.v2api.api.IaasApi;
+import cloud.stackit.sdk.iaas.v2api.model.Network;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkListResponse;
 import cloud.stackit.sdk.resourcemanager.v0api.model.Project;
 import com.landvoigtit.stackit.resourceexplorer.StackitProjectDiscoveryService;
+import com.landvoigtit.stackit.resourceexplorer.access.AccessIssueRegistry;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
+import com.landvoigtit.stackit.resourceexplorer.config.StackitSdkConfig;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitResourceRepository;
 import io.quarkus.scheduler.Scheduled;
@@ -38,10 +40,10 @@ public class NetworkVpcResourceScraper {
     Validator validator;
 
     @Inject
-    com.landvoigtit.stackit.resourceexplorer.config.StackitSdkConfig sdkConfig;
+    StackitSdkConfig sdkConfig;
 
     @Inject
-    com.landvoigtit.stackit.resourceexplorer.access.AccessIssueRegistry accessIssueRegistry;
+    AccessIssueRegistry accessIssueRegistry;
 
     private final AtomicBoolean isScraping = new AtomicBoolean(false);
 
@@ -79,66 +81,106 @@ public class NetworkVpcResourceScraper {
         }
     }
 
-    private boolean scrapeProjectNetworks(final Project project, final List<String> currentResourceIds) {
-        final String projectIdStr = project.getProjectId().toString();
-        final String projectName = project.getName();
-        final List<String> regions = sdkConfig != null ? sdkConfig.getRegions() : StackitConstants.DEFAULT_REGIONS;
+    private static class ScrapeContext {
         boolean allRegionsSucceeded = true;
         final Set<String> accessibleRegions = new LinkedHashSet<>();
         final Set<String> disabledRegions = new LinkedHashSet<>();
         final Map<String, String> deniedRegions = new LinkedHashMap<>();
+    }
+
+    private boolean scrapeProjectNetworks(final Project project, final List<String> currentResourceIds) {
+        final String projectIdStr = project.getProjectId().toString();
+        final List<String> regions = resolveRegions();
+        final ScrapeContext context = new ScrapeContext();
 
         for (final String region : regions) {
-            try {
-                accessibleRegions.add(region);
-                final IaasApi regionalApi = sdkConfig != null ? sdkConfig.iaasApiForRegion(region, iaasApi) : iaasApi;
-                final NetworkListResponse response = regionalApi.listNetworks(project.getProjectId(), null);
-                if (response == null || response.getItems() == null) {
-                    continue;
-                }
-
-                for (final Network network : response.getItems()) {
-                    final NetworkVpcResourceDto dto = NetworkVpcResourceMapper.mapToDto(network);
-                    if (dto.getRegion() == null || dto.getRegion().isBlank()) {
-                        dto.setRegion(region);
-                    }
-                    if (validator.validate(dto).isEmpty()) {
-                        final StackitEntity entity = NetworkVpcResourceMapper.mapToEntity(dto);
-                        entity.setProjectId(projectIdStr);
-                        repository.persistOrUpdate(entity);
-                        currentResourceIds.add(entity.getResourceId());
-                    } else {
-                        log.warn("Invalid Network VPC DTO: {}", dto.getNetworkId());
-                    }
-                }
-            } catch (final Exception e) {
-                final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
-                accessibleRegions.remove(region);
-                if (StackitConstants.isServiceDisabled(e)) {
-                    log.debug("Network VPC not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    disabledRegions.add(region);
-                } else if (StackitConstants.isPermissionIssue(e)) {
-                    log.warn("Permission denied accessing Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    allRegionsSucceeded = false;
-                    deniedRegions.put(region, cleanedMsg);
-                } else {
-                    log.warn("Failed to scrape Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
-                    allRegionsSucceeded = false;
-                }
-            }
+            scrapeRegionNetworks(project, region, currentResourceIds, context);
         }
 
-        if (accessIssueRegistry != null) {
-            for (final String region : accessibleRegions) {
-                accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
-            }
-            for (final String region : disabledRegions) {
-                accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
-            }
-            deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
-                    projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region, 403, msg));
-        }
+        recordAccessResults(projectIdStr, project.getName(), context);
+        return context.allRegionsSucceeded;
+    }
 
-        return allRegionsSucceeded;
+    private List<String> resolveRegions() {
+        if (sdkConfig != null && sdkConfig.getRegions() != null && !sdkConfig.getRegions().isEmpty()) {
+            return sdkConfig.getRegions();
+        }
+        return StackitConstants.DEFAULT_REGIONS;
+    }
+
+    private void scrapeRegionNetworks(
+            final Project project,
+            final String region,
+            final List<String> currentResourceIds,
+            final ScrapeContext context) {
+        final String projectIdStr = project.getProjectId().toString();
+        try {
+            context.accessibleRegions.add(region);
+            final NetworkListResponse response = iaasApi.listNetworks(project.getProjectId(), region, null);
+            if (response == null || response.getItems() == null) {
+                return;
+            }
+            for (final Network network : response.getItems()) {
+                processNetwork(network, region, projectIdStr, currentResourceIds);
+            }
+        } catch (final Exception e) {
+            handleRegionError(projectIdStr, region, e, context);
+        }
+    }
+
+    private void processNetwork(
+            final Network network,
+            final String region,
+            final String projectIdStr,
+            final List<String> currentResourceIds) {
+        final NetworkVpcResourceDto dto = NetworkVpcResourceMapper.mapToDto(network);
+        if (dto.getRegion() == null || dto.getRegion().isBlank()) {
+            dto.setRegion(region);
+        }
+        if (!validator.validate(dto).isEmpty()) {
+            log.warn("Invalid Network VPC DTO: {}", dto.getNetworkId());
+            return;
+        }
+        final StackitEntity entity = NetworkVpcResourceMapper.mapToEntity(dto);
+        entity.setProjectId(projectIdStr);
+        repository.persistOrUpdate(entity);
+        currentResourceIds.add(entity.getResourceId());
+    }
+
+    private void handleRegionError(
+            final String projectIdStr,
+            final String region,
+            final Exception e,
+            final ScrapeContext context) {
+        final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+        context.accessibleRegions.remove(region);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("Network VPC not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            context.disabledRegions.add(region);
+        } else if (StackitConstants.isPermissionIssue(e)) {
+            log.warn("Permission denied accessing Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            context.allRegionsSucceeded = false;
+            context.deniedRegions.put(region, cleanedMsg);
+        } else {
+            log.warn("Failed to scrape Network VPC resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            context.allRegionsSucceeded = false;
+        }
+    }
+
+    private void recordAccessResults(
+            final String projectIdStr,
+            final String projectName,
+            final ScrapeContext context) {
+        if (accessIssueRegistry == null) {
+            return;
+        }
+        for (final String region : context.accessibleRegions) {
+            accessIssueRegistry.recordSuccess(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
+        }
+        for (final String region : context.disabledRegions) {
+            accessIssueRegistry.recordServiceNotEnabled(projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region);
+        }
+        context.deniedRegions.forEach((region, msg) -> accessIssueRegistry.recordFailure(
+                projectIdStr, projectName, StackitConstants.RESOURCE_TYPE_NETWORK_VPC, region, 403, msg));
     }
 }

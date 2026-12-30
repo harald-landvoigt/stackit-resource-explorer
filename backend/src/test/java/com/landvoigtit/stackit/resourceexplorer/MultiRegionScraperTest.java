@@ -116,25 +116,58 @@ public class MultiRegionScraperTest {
 
     @Test
     public void testComputeScraperMultiRegion() {
+        final StackitEntity staleVm = persistStaleResource(StackitConstants.RESOURCE_TYPE_COMPUTE, "stale-old-vm", StackitConstants.REGION_EU01);
+
         computeScraper.scrape();
 
-        final List<StackitEntity> vms = repository.find("type = ?1 and projectId = ?2",
+        final List<StackitEntity> vms = repository.find("type = ?1 and projectId = ?2 and deletedAt is null",
                 StackitConstants.RESOURCE_TYPE_COMPUTE, MOCK_PROJECT_ID).list();
 
-        assertFalse(vms.isEmpty(), "Virtual machines should be scraped");
-        for (final StackitEntity vm : vms) {
-            assertNull(vm.getDeletedAt(), "VM should not be soft-deleted");
-        }
+        assertEquals(2, vms.size(), "Should have scraped VMs across 2 regions");
+
+        final StackitEntity eu01Vm = vms.stream()
+                .filter(v -> StackitConstants.REGION_EU01.equalsIgnoreCase(v.getRegion()))
+                .findFirst()
+                .orElse(null);
+        final StackitEntity eu02Vm = vms.stream()
+                .filter(v -> StackitConstants.REGION_EU02.equalsIgnoreCase(v.getRegion()))
+                .findFirst()
+                .orElse(null);
+
+        assertNotNull(eu01Vm, "VM in eu01 should exist");
+        assertNotNull(eu02Vm, "VM in eu02 should exist");
+        assertNotEquals(eu01Vm.getId(), eu02Vm.getId(), "Entity UUIDs must be distinct across regions");
+        assertNull(eu01Vm.getDeletedAt(), "eu01 VM should not be soft-deleted");
+        assertNull(eu02Vm.getDeletedAt(), "eu02 VM should not be soft-deleted");
+
+        final StackitEntity updatedStale = repository.findById(staleVm.getId());
+        assertNotNull(updatedStale);
+        assertNotNull(updatedStale.getDeletedAt(), "Stale VM should be soft-deleted when both regions succeed");
     }
 
     @Test
     public void testVmDiskScraperMultiRegion() {
+        final StackitEntity staleDisk = persistStaleResource(StackitConstants.RESOURCE_TYPE_VMDISKS, "stale-old-disk", StackitConstants.REGION_EU01);
+
         diskScraper.scrape();
 
-        final List<StackitEntity> disks = repository.find("type = ?1 and projectId = ?2",
+        final List<StackitEntity> disks = repository.find("type = ?1 and projectId = ?2 and deletedAt is null",
                 StackitConstants.RESOURCE_TYPE_VMDISKS, MOCK_PROJECT_ID).list();
 
-        assertFalse(disks.isEmpty(), "Disks should be scraped");
+        assertEquals(2, disks.size(), "Should have scraped disks across 2 regions");
+        final StackitEntity eu01Disk = disks.stream()
+                .filter(d -> StackitConstants.REGION_EU01.equalsIgnoreCase(d.getRegion()))
+                .findFirst()
+                .orElse(null);
+        final StackitEntity eu02Disk = disks.stream()
+                .filter(d -> StackitConstants.REGION_EU02.equalsIgnoreCase(d.getRegion()))
+                .findFirst()
+                .orElse(null);
+
+        assertNotNull(eu01Disk, "Disk in eu01 should exist");
+        assertNotNull(eu02Disk, "Disk in eu02 should exist");
+        assertNotEquals(eu01Disk.getId(), eu02Disk.getId(), "Entity UUIDs must be distinct across regions");
+
         for (final StackitEntity disk : disks) {
             assertNull(disk.getDeletedAt(), "Disk should not be soft-deleted");
             assertNotNull(disk.getData(), "Disk data should not be null");
@@ -142,8 +175,12 @@ public class MultiRegionScraperTest {
             assertEquals("UNATTACHED", disk.getData().get("attachmentStatus"), "Disk should have UNATTACHED status");
         }
 
-        // Now simulate a server in the project that claims this volume as its boot disk
-        final StackitEntity scrapedDisk = disks.get(0);
+        final StackitEntity updatedStale = repository.findById(staleDisk.getId());
+        assertNotNull(updatedStale);
+        assertNotNull(updatedStale.getDeletedAt(), "Stale disk should be soft-deleted when both regions succeed");
+
+        // Now simulate a server in the project that claims the eu01 volume as its boot disk
+        final StackitEntity scrapedDisk = eu01Disk;
         final String volResourceId = scrapedDisk.getResourceId();
 
         final StackitEntity server = new StackitEntity();
@@ -174,15 +211,48 @@ public class MultiRegionScraperTest {
 
     @Test
     public void testNetworkVpcScraperMultiRegion() {
+        final StackitEntity staleVpc = persistStaleResource(StackitConstants.RESOURCE_TYPE_NETWORK_VPC, "stale-old-vpc", StackitConstants.REGION_EU01);
+
         vpcScraper.scrape();
 
-        final List<StackitEntity> networks = repository.find("type = ?1 and projectId = ?2",
+        final List<StackitEntity> networks = repository.find("type = ?1 and projectId = ?2 and deletedAt is null",
                 StackitConstants.RESOURCE_TYPE_NETWORK_VPC, MOCK_PROJECT_ID).list();
 
-        assertFalse(networks.isEmpty(), "VPCs should be scraped");
-        for (final StackitEntity net : networks) {
-            assertNull(net.getDeletedAt(), "Network should not be soft-deleted");
-        }
+        assertEquals(2, networks.size(), "Should have scraped VPCs across 2 regions");
+
+        final StackitEntity eu01Vpc = networks.stream()
+                .filter(n -> StackitConstants.REGION_EU01.equalsIgnoreCase(n.getRegion()))
+                .findFirst()
+                .orElse(null);
+        final StackitEntity eu02Vpc = networks.stream()
+                .filter(n -> StackitConstants.REGION_EU02.equalsIgnoreCase(n.getRegion()))
+                .findFirst()
+                .orElse(null);
+
+        assertNotNull(eu01Vpc, "VPC in eu01 should exist");
+        assertNotNull(eu02Vpc, "VPC in eu02 should exist");
+        assertNotEquals(eu01Vpc.getId(), eu02Vpc.getId(), "Entity UUIDs must be distinct across regions");
+        assertNull(eu01Vpc.getDeletedAt(), "eu01 VPC should not be soft-deleted");
+        assertNull(eu02Vpc.getDeletedAt(), "eu02 VPC should not be soft-deleted");
+
+        final StackitEntity updatedStale = repository.findById(staleVpc.getId());
+        assertNotNull(updatedStale);
+        assertNotNull(updatedStale.getDeletedAt(), "Stale VPC should be soft-deleted when both regions succeed");
+    }
+
+    private StackitEntity persistStaleResource(final String type, final String resourceId, final String region) {
+        final StackitEntity stale = new StackitEntity();
+        stale.setId(UUID.randomUUID());
+        stale.setResourceId(resourceId);
+        stale.setName(resourceId);
+        stale.setType(type);
+        stale.setStatus(StackitConstants.STATUS_ACTIVE);
+        stale.setRegion(region);
+        stale.setProjectId(MOCK_PROJECT_ID);
+        stale.setCreatedAt(java.time.Instant.now());
+        stale.setUpdatedAt(java.time.Instant.now());
+        repository.persistOrUpdate(stale);
+        return stale;
     }
 
     @Test

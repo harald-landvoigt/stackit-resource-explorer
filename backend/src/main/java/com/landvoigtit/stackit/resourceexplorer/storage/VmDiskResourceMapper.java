@@ -1,6 +1,6 @@
 package com.landvoigtit.stackit.resourceexplorer.storage;
 
-import cloud.stackit.sdk.iaas.v1api.model.Volume;
+import cloud.stackit.sdk.iaas.v2api.model.Volume;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import java.time.Instant;

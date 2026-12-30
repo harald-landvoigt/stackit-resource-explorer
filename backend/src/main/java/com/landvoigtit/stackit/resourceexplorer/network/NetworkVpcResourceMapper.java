@@ -1,10 +1,14 @@
 package com.landvoigtit.stackit.resourceexplorer.network;
 
-import cloud.stackit.sdk.iaas.v1api.model.Network;
+import cloud.stackit.sdk.iaas.v2api.model.Network;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkIPv4;
+import cloud.stackit.sdk.iaas.v2api.model.NetworkIPv6;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -19,26 +23,20 @@ public final class NetworkVpcResourceMapper {
             return null;
         }
         final NetworkVpcResourceDto dto = new NetworkVpcResourceDto();
-        if (network.getNetworkId() != null) {
-            dto.setNetworkId(network.getNetworkId().toString());
+        if (network.getId() != null) {
+            dto.setNetworkId(network.getId().toString());
         }
-        dto.setName(network.getName() != null ? network.getName() : (network.getNetworkId() != null ? network.getNetworkId().toString() : "unnamed-network"));
-        dto.setStatus(network.getState() != null ? network.getState() : StackitConstants.STATUS_ACTIVE);
-        dto.setPrefixes(network.getPrefixes());
-        dto.setGateway(network.getGateway());
-        dto.setPublicIp(network.getPublicIp());
-        dto.setRouted(network.getRouted());
-        dto.setNameservers(network.getNameservers());
+        dto.setName(resolveName(network));
+        dto.setStatus(network.getStatus() != null ? network.getStatus() : StackitConstants.STATUS_ACTIVE);
 
-        if (network.getLabels() instanceof Map<?, ?> rawMap) {
-            final Map<String, String> labelsMap = new HashMap<>();
-            rawMap.forEach((k, v) -> {
-                if (k != null && v != null) {
-                    labelsMap.put(k.toString(), v.toString());
-                }
-            });
-            dto.setLabels(labelsMap);
-        }
+        final NetworkIPv4 ipv4 = network.getIpv4();
+        final NetworkIPv6 ipv6 = network.getIpv6();
+        dto.setPrefixes(extractPrefixes(ipv4, ipv6));
+        dto.setGateway(extractGateway(ipv4, ipv6));
+        dto.setPublicIp(extractPublicIp(ipv4));
+        dto.setRouted(network.getRouted());
+        dto.setNameservers(extractNameservers(ipv4, ipv6));
+        dto.setLabels(extractLabels(network.getLabels()));
 
         return dto;
     }
@@ -86,5 +84,64 @@ public final class NetworkVpcResourceMapper {
         }
         entity.setData(data);
         return entity;
+    }
+
+    private static String resolveName(final Network network) {
+        if (network.getName() != null) {
+            return network.getName();
+        }
+        if (network.getId() != null) {
+            return network.getId().toString();
+        }
+        return "unnamed-network";
+    }
+
+    private static List<String> extractPrefixes(final NetworkIPv4 ipv4, final NetworkIPv6 ipv6) {
+        final List<String> combined = new ArrayList<>();
+        if (ipv4 != null && ipv4.getPrefixes() != null) {
+            combined.addAll(ipv4.getPrefixes());
+        }
+        if (ipv6 != null && ipv6.getPrefixes() != null) {
+            combined.addAll(ipv6.getPrefixes());
+        }
+        return combined.isEmpty() ? null : combined;
+    }
+
+    private static List<String> extractNameservers(final NetworkIPv4 ipv4, final NetworkIPv6 ipv6) {
+        final List<String> combined = new ArrayList<>();
+        if (ipv4 != null && ipv4.getNameservers() != null) {
+            combined.addAll(ipv4.getNameservers());
+        }
+        if (ipv6 != null && ipv6.getNameservers() != null) {
+            combined.addAll(ipv6.getNameservers());
+        }
+        return combined.isEmpty() ? null : combined;
+    }
+
+    private static String extractGateway(final NetworkIPv4 ipv4, final NetworkIPv6 ipv6) {
+        if (ipv4 != null && ipv4.getGateway() != null && !ipv4.getGateway().isBlank()) {
+            return ipv4.getGateway();
+        }
+        if (ipv6 != null && ipv6.getGateway() != null && !ipv6.getGateway().isBlank()) {
+            return ipv6.getGateway();
+        }
+        return null;
+    }
+
+    private static String extractPublicIp(final NetworkIPv4 ipv4) {
+        return ipv4 != null ? ipv4.getPublicIp() : null;
+    }
+
+    private static Map<String, String> extractLabels(final Object rawLabels) {
+        if (!(rawLabels instanceof Map<?, ?> rawMap)) {
+            return null;
+        }
+        final Map<String, String> labelsMap = new HashMap<>();
+        rawMap.forEach((k, v) -> {
+            if (k != null && v != null) {
+                labelsMap.put(k.toString(), v.toString());
+            }
+        });
+        return labelsMap;
     }
 }
