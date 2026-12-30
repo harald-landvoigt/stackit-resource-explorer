@@ -126,4 +126,41 @@ public class PublicIpResourceScraperUnitTest {
         verify(accessIssueRegistry, times(1)).recordSuccess(eq(PROJECT_ID.toString()), eq(PROJECT_NAME), eq(StackitConstants.RESOURCE_TYPE_PUBLIC_IP), eq("eu01"));
         verify(repository, atLeastOnce()).persistOrUpdate(any());
     }
+
+    @Test
+    public void testStructured404ProjectNotFoundInEu02RegistersServiceNotEnabledAndAllowsSoftDelete() throws Exception {
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final UUID eu01Id = UUID.randomUUID();
+        final PublicIp eu01Ip = new PublicIp(null, eu01Id, "193.148.160.20", null);
+        final PublicIpListResponse eu01Response = new PublicIpListResponse();
+        eu01Response.setItems(List.of(eu01Ip));
+
+        final ApiException iaasProjectNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"code\":404,\"msg\":\"resource not found: project\"}");
+        when(iaasApi.listPublicIPs(eq(PROJECT_ID), eq("eu01"), any())).thenReturn(eu01Response);
+        when(iaasApi.listPublicIPs(eq(PROJECT_ID), eq("eu02"), any())).thenThrow(iaasProjectNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_PUBLIC_IP, "eu01");
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_PUBLIC_IP, "eu02");
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(repository, times(1)).softDeleteMissing(eq(StackitConstants.RESOURCE_TYPE_PUBLIC_IP), eq(PROJECT_ID.toString()), eq(List.of(eu01Id.toString())));
+    }
+
+    @Test
+    public void testGeneric404BodyIsNotServiceNotEnabled() throws Exception {
+        final ApiException genericNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"msg\":\"not found\"}");
+        when(iaasApi.listPublicIPs(eq(PROJECT_ID), eq("eu01"), any()))
+                .thenThrow(genericNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
+    }
 }

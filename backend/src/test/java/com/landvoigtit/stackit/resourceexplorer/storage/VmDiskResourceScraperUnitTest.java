@@ -188,4 +188,42 @@ public class VmDiskResourceScraperUnitTest {
         verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu01");
         verify(accessIssueRegistry, never()).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu02");
     }
+
+    @Test
+    public void testStructured404ProjectNotFoundInEu02RegistersServiceNotEnabledAndAllowsSoftDelete() throws Exception {
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final UUID eu01Id = UUID.randomUUID();
+        final Volume eu01Volume = new Volume(null, null, eu01Id, null, null, "AVAILABLE", null);
+        eu01Volume.setName("disk-eu01");
+        final VolumeListResponse eu01Response = new VolumeListResponse();
+        eu01Response.setItems(List.of(eu01Volume));
+
+        final ApiException iaasProjectNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"code\":404,\"msg\":\"resource not found: project\"}");
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull())).thenReturn(eu01Response);
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu02"), isNull())).thenThrow(iaasProjectNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, times(1)).recordSuccess(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu01");
+        verify(accessIssueRegistry, times(1)).recordServiceNotEnabled(PROJECT_ID.toString(), PROJECT_NAME, StackitConstants.RESOURCE_TYPE_VMDISKS, "eu02");
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(repository, times(1)).softDeleteMissing(eq(StackitConstants.RESOURCE_TYPE_VMDISKS), eq(PROJECT_ID.toString()), eq(List.of(eu01Id.toString())));
+    }
+
+    @Test
+    public void testGeneric404BodyIsNotServiceNotEnabled() throws Exception {
+        final ApiException genericNotFound = new ApiException(
+                "Not Found", 404, java.util.Map.of(), "{\"msg\":\"bucket not found\"}");
+        when(iaasApi.listVolumes(eq(PROJECT_ID), eq("eu01"), isNull()))
+                .thenThrow(genericNotFound);
+
+        scraper.scrape();
+
+        verify(accessIssueRegistry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(accessIssueRegistry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(accessIssueRegistry, never()).recordSuccess(any(), any(), any(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
+    }
 }

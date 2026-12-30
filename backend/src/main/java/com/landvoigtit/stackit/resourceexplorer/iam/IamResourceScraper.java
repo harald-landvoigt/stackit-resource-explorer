@@ -179,11 +179,11 @@ public class IamResourceScraper {
                 processSingleS3AccessKey(projectIdStr, region, group, key, currentResourceIds);
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (isPermissionIssue(msg)) {
-                log.warn("Permission denied listing S3 access keys for group {} in project {} region {}: {}", groupId, projectIdStr, region, msg);
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied listing S3 access keys for group {} in project {} region {}: {}", groupId, projectIdStr, region, cleanedMsg);
             } else {
-                log.warn("Could not list access keys for group {} in project {} region {}: {}", groupId, projectIdStr, region, msg);
+                log.warn("Could not list access keys for group {} in project {} region {}: {}", groupId, projectIdStr, region, cleanedMsg);
             }
         }
     }
@@ -212,17 +212,17 @@ public class IamResourceScraper {
             final String projectIdStr,
             final String region,
             final Exception e) {
-        final String msg = e.getMessage() != null ? e.getMessage() : "";
-        if (isPermissionIssue(msg)) {
-            log.warn("Permission denied accessing S3 credentials groups for project {} in region {}: {}", projectIdStr, region, msg);
+        final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("Object storage not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
             return true;
-        } else if (msg.contains("404") || msg.contains("not_found")) {
-            log.info("Object storage not enabled for project {} in region {}: {}", projectIdStr, region, msg);
-            return true;
-        } else {
-            log.warn("Failed to scrape S3 credentials groups for project {} in region {}: {}", projectIdStr, region, e.getMessage());
-            return false;
         }
+        if (StackitConstants.isPermissionIssue(e)) {
+            log.warn("Permission denied accessing S3 credentials groups for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            return true;
+        }
+        log.warn("Failed to scrape S3 credentials groups for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+        return false;
     }
 
     private boolean scrapeProjectMembers(
@@ -268,7 +268,7 @@ public class IamResourceScraper {
                     ? membersResponse.members
                     : Collections.emptyList();
         } catch (final Exception e) {
-            log.warn("Failed to scrape IAM resources for project {}: {}", projectIdStr, e.getMessage());
+            log.warn("Failed to scrape IAM resources for project {}: {}", projectIdStr, StackitConstants.cleanErrorMessage(e));
             return null;
         }
     }
@@ -415,7 +415,7 @@ public class IamResourceScraper {
                     ? sasResponse.items
                     : Collections.emptyList();
         } catch (final Exception e) {
-            log.warn("Failed to scrape service accounts for project {}: {}", projectIdStr, e.getMessage());
+            log.warn("Failed to scrape service accounts for project {}: {}", projectIdStr, StackitConstants.cleanErrorMessage(e));
             return null;
         }
     }
@@ -522,11 +522,11 @@ public class IamResourceScraper {
                 }
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (isPermissionIssue(msg)) {
-                log.warn("Permission denied checking tokens for SA {}: {}", saId, msg);
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied checking tokens for SA {}: {}", saId, cleanedMsg);
             } else {
-                log.warn("Tokens check skipped or failed for SA {}: {}", saId, msg);
+                log.warn("Tokens check skipped or failed for SA {}: {}", saId, cleanedMsg);
             }
         }
         return 0;
@@ -569,11 +569,11 @@ public class IamResourceScraper {
                 return new KeyInspectionResult(keysObj.items.size(), firstKey.keyAlgorithm, firstKey.validUntil);
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (isPermissionIssue(msg)) {
-                log.warn("Permission denied checking keys for SA {}: {}", saDto.id, msg);
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied checking keys for SA {}: {}", saDto.id, cleanedMsg);
             } else {
-                log.warn("Keys check skipped or failed for SA {}: {}", saDto.id, msg);
+                log.warn("Keys check skipped or failed for SA {}: {}", saDto.id, cleanedMsg);
             }
         }
         return new KeyInspectionResult(0, null, null);
@@ -633,10 +633,6 @@ public class IamResourceScraper {
             tags.put("auth-flow", "token-flow-deprecated");
         }
         entity.setTags(tags);
-    }
-
-    private static boolean isPermissionIssue(final String msg) {
-        return StackitConstants.isPermissionIssue(msg);
     }
 
     public static class MembersResponse {

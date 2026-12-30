@@ -1,5 +1,6 @@
 package com.landvoigtit.stackit.resourceexplorer.storage;
 
+import cloud.stackit.sdk.core.exception.ApiException;
 import cloud.stackit.sdk.objectstorage.v2api.api.ObjectStorageApi;
 import cloud.stackit.sdk.objectstorage.v2api.model.Bucket;
 import cloud.stackit.sdk.objectstorage.v2api.model.ComplianceLockResponse;
@@ -8,6 +9,11 @@ import cloud.stackit.sdk.objectstorage.v2api.model.ListBucketsResponse;
 import cloud.stackit.sdk.objectstorage.v2api.model.RetentionMode;
 import cloud.stackit.sdk.resourcemanager.v0api.model.Project;
 import com.landvoigtit.stackit.resourceexplorer.StackitProjectDiscoveryService;
+import com.landvoigtit.stackit.resourceexplorer.access.AccessIssueRegistry;
+import com.landvoigtit.stackit.resourceexplorer.access.AccessIssuesSummaryDto;
+import com.landvoigtit.stackit.resourceexplorer.access.AccessStatus;
+import com.landvoigtit.stackit.resourceexplorer.access.ProjectAccessMatrixRowDto;
+import com.landvoigtit.stackit.resourceexplorer.config.StackitConstants;
 import com.landvoigtit.stackit.resourceexplorer.config.StackitSdkConfig;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitEntity;
 import com.landvoigtit.stackit.resourceexplorer.persistence.StackitResourceRepository;
@@ -272,5 +278,52 @@ public class StorageResourceScraperTest {
         scraper.scrape();
 
         verify(objectStorageApi, never()).getDefaultRetention(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    public void testStructured404ProjectNotFoundRegistersServiceNotEnabledInAllRegions() throws Exception {
+        final AccessIssueRegistry registry = new AccessIssueRegistry();
+        setField(scraper, "accessIssueRegistry", registry);
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final String projectUuid = UUID.nameUUIDFromBytes(PROJECT_ID.getBytes()).toString();
+        final ApiException notEnabledEx = new ApiException(
+                "Not Found",
+                404,
+                java.util.Map.of("server", List.of("istio-envoy")),
+                "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}"
+        );
+        when(objectStorageApi.listBuckets(eq(projectUuid), eq("eu01"))).thenThrow(notEnabledEx);
+        when(objectStorageApi.listBuckets(eq(projectUuid), eq("eu02"))).thenThrow(notEnabledEx);
+
+        scraper.scrape();
+
+        final AccessIssuesSummaryDto summary = registry.getSummary();
+        assertEquals(0, summary.getTotalIssues());
+        final ProjectAccessMatrixRowDto row = summary.getMatrix().getFirst();
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getStatuses().get(StackitConstants.RESOURCE_TYPE_STORAGE));
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getRegionStatuses().get(StackitConstants.RESOURCE_TYPE_STORAGE).get("eu01"));
+        assertEquals(AccessStatus.SERVICE_NOT_ENABLED, row.getRegionStatuses().get(StackitConstants.RESOURCE_TYPE_STORAGE).get("eu02"));
+        verify(repository, times(1)).softDeleteMissing(eq(StackitConstants.RESOURCE_TYPE_STORAGE), eq(projectUuid), eq(List.of()));
+    }
+
+    @Test
+    public void testGeneric404IsNotServiceNotEnabledAndSkipsSoftDelete() throws Exception {
+        final AccessIssueRegistry registry = mock(AccessIssueRegistry.class);
+        setField(scraper, "accessIssueRegistry", registry);
+        when(sdkConfig.getRegions()).thenReturn(List.of("eu01", "eu02"));
+
+        final String projectUuid = UUID.nameUUIDFromBytes(PROJECT_ID.getBytes()).toString();
+        when(objectStorageApi.listBuckets(eq(projectUuid), eq("eu01")))
+                .thenThrow(new ApiException(404, "404 Not Found"));
+        when(objectStorageApi.listBuckets(eq(projectUuid), eq("eu02")))
+                .thenThrow(new ApiException("Not Found", 404, java.util.Map.of(), "{\"msg\":\"bucket not found\"}"));
+
+        scraper.scrape();
+
+        verify(registry, never()).recordServiceNotEnabled(any(), any(), any(), any());
+        verify(registry, never()).recordSuccess(any(), any(), any(), any());
+        verify(registry, never()).recordFailure(any(), any(), any(), any(), anyInt(), any());
+        verify(repository, never()).softDeleteMissing(anyString(), anyString(), anyList());
     }
 }

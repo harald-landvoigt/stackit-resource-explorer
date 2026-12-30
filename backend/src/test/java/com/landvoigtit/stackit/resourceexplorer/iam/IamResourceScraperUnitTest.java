@@ -228,4 +228,39 @@ public class IamResourceScraperUnitTest {
         assertEquals("credgroup-sbx1", entity.getData().get("credentialsGroupName"));
         assertEquals("urn:sgws:identity::69681824739019031164:group/credentials-group-1fd028", entity.getData().get("credentialsGroupUrn"));
     }
+
+    @Test
+    public void testScrapeProjectS3AccessKeys_Structured404ProjectNotFoundReturnsTrue() throws Exception {
+        final ApiException notFoundEx = new ApiException(
+                "Not Found",
+                404,
+                java.util.Map.of("server", List.of("istio-envoy")),
+                "{\"detail\":[{\"key\":\"project.not_found\",\"msg\":\"The project could not be found\"}]}"
+        );
+        when(objectStorageApi.listCredentialsGroups(PROJECT_ID, REGION)).thenThrow(notFoundEx);
+
+        final List<String> currentResourceIds = new ArrayList<>();
+        final Method method = IamResourceScraper.class.getDeclaredMethod("scrapeProjectS3AccessKeys", String.class, List.class);
+        method.setAccessible(true);
+        final boolean result = (boolean) method.invoke(scraper, PROJECT_ID, currentResourceIds);
+
+        assertTrue(result);
+        assertTrue(currentResourceIds.isEmpty());
+        verify(repository, never()).persistOrUpdate(any());
+    }
+
+    @Test
+    public void testScrapeProjectS3AccessKeys_Generic404ReturnsFalse() throws Exception {
+        when(objectStorageApi.listCredentialsGroups(PROJECT_ID, REGION))
+                .thenThrow(new ApiException(404, "404 Not Found"));
+
+        final List<String> currentResourceIds = new ArrayList<>();
+        final Method method = IamResourceScraper.class.getDeclaredMethod("scrapeProjectS3AccessKeys", String.class, List.class);
+        method.setAccessible(true);
+        final boolean result = (boolean) method.invoke(scraper, PROJECT_ID, currentResourceIds);
+
+        assertFalse(result);
+        assertTrue(currentResourceIds.isEmpty());
+        verify(repository, never()).persistOrUpdate(any());
+    }
 }

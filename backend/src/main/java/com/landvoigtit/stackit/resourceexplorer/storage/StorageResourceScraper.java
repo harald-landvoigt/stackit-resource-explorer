@@ -127,11 +127,11 @@ public class StorageResourceScraper {
                         complianceLockActive = true;
                     }
                 } catch (final Exception e) {
-                    final String msg = e.getMessage() != null ? e.getMessage() : "";
-                    if (msg.contains("404") || msg.contains("409") || msg.contains("compliance_lock.required")) {
-                        log.debug("Compliance lock inactive or not configured for project {} in region {}: {}", projectIdStr, region, msg);
+                    final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+                    if (cleanedMsg.contains("404") || cleanedMsg.contains("409") || cleanedMsg.contains("compliance_lock.required")) {
+                        log.debug("Compliance lock inactive or not configured for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     } else {
-                        log.debug("Compliance lock not accessible for project {} in region {}: {}", projectIdStr, region, e.getMessage());
+                        log.debug("Compliance lock not accessible for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
                     }
                 }
 
@@ -157,7 +157,7 @@ public class StorageResourceScraper {
                     });
                 } catch (final Exception e) {
                     log.warn("Ephemeral S3 access not permitted or failed for project {} in region {}: {}. Falling back to control-plane metadata.",
-                            projectIdStr, region, e.getMessage());
+                            projectIdStr, region, StackitConstants.cleanErrorMessage(e));
                     for (final StorageResourceDto dto : dtos) {
                         if (dto.getIsPublic() == null) {
                             StorageSecurityEvaluator.evaluateAndEnrich(dto, null);
@@ -177,17 +177,7 @@ public class StorageResourceScraper {
                     }
                 }
             } catch (final Exception e) {
-                final String msg = e.getMessage() != null ? e.getMessage() : "";
-                accessibleRegions.remove(region);
-                if (StackitConstants.isServiceDisabled(e)) {
-                    log.debug("Storage not enabled for project {} in region {}: {}", projectIdStr, region, msg);
-                    disabledRegions.add(region);
-                } else if (StackitConstants.isPermissionIssue(msg)) {
-                    log.warn("Permission denied accessing Storage resources for project {} in region {}: {}", projectIdStr, region, msg);
-                    allRegionsSucceeded = false;
-                    deniedRegions.put(region, StackitConstants.cleanErrorMessage(e));
-                } else {
-                    log.warn("Failed to scrape Storage resources for project {} in region {}: {}", projectIdStr, region, e.getMessage());
+                if (!handleRegionError(projectIdStr, region, e, accessibleRegions, disabledRegions, deniedRegions)) {
                     allRegionsSucceeded = false;
                 }
             }
@@ -205,6 +195,29 @@ public class StorageResourceScraper {
         }
 
         return allRegionsSucceeded;
+    }
+
+    private boolean handleRegionError(
+            final String projectIdStr,
+            final String region,
+            final Exception e,
+            final Set<String> accessibleRegions,
+            final Set<String> disabledRegions,
+            final Map<String, String> deniedRegions) {
+        final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+        accessibleRegions.remove(region);
+        if (StackitConstants.isServiceDisabled(e)) {
+            log.debug("Storage not enabled for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            disabledRegions.add(region);
+            return true;
+        }
+        if (StackitConstants.isPermissionIssue(e)) {
+            log.warn("Permission denied accessing Storage resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+            deniedRegions.put(region, cleanedMsg);
+            return false;
+        }
+        log.warn("Failed to scrape Storage resources for project {} in region {}: {}", projectIdStr, region, cleanedMsg);
+        return false;
     }
 
     private void enrichRetention(
@@ -230,11 +243,11 @@ public class StorageResourceScraper {
                 dto.setRetention(retentionDto);
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (msg.contains("404") || msg.contains("409") || msg.contains("compliance_lock.required")) {
-                log.debug("Default retention not found or not configured for bucket {} in project {}: {}", bucketName, projectId, msg);
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (cleanedMsg.contains("404") || cleanedMsg.contains("409") || cleanedMsg.contains("compliance_lock.required")) {
+                log.debug("Default retention not found or not configured for bucket {} in project {}: {}", bucketName, projectId, cleanedMsg);
             } else {
-                log.warn("Default retention error for bucket {} in project {}: {}", bucketName, projectId, e.getMessage());
+                log.warn("Default retention error for bucket {} in project {}: {}", bucketName, projectId, cleanedMsg);
             }
         }
     }
@@ -265,7 +278,7 @@ public class StorageResourceScraper {
             }
             dto.setAcl(aclDto);
         } catch (final Exception e) {
-            log.warn("Could not fetch ACL for bucket {}: {}", bucketName, e.getMessage());
+            log.warn("Could not fetch ACL for bucket {}: {}", bucketName, StackitConstants.cleanErrorMessage(e));
         }
 
         // 2. Bucket Policy
@@ -275,21 +288,22 @@ public class StorageResourceScraper {
                 dto.setBucketPolicy(policyResponse.policy());
             }
         } catch (final S3Exception e) {
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
             if (e.statusCode() == 404 || (e.awsErrorDetails() != null && "NoSuchBucketPolicy".equals(e.awsErrorDetails().errorCode()))) {
                 log.debug("No bucket policy found for bucket {}", bucketName);
-            } else if (e.statusCode() == 403 || StackitConstants.isPermissionIssue(e.getMessage())) {
-                log.warn("Permission denied fetching policy for bucket {}: {}", bucketName, e.getMessage());
+            } else if (e.statusCode() == 403 || StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied fetching policy for bucket {}: {}", bucketName, cleanedMsg);
             } else {
-                log.warn("Could not fetch policy for bucket {}: {}", bucketName, e.getMessage());
+                log.warn("Could not fetch policy for bucket {}: {}", bucketName, cleanedMsg);
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (msg.contains("404") || msg.contains("NoSuchBucketPolicy")) {
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (cleanedMsg.contains("404") || cleanedMsg.contains("NoSuchBucketPolicy")) {
                 log.debug("No bucket policy found for bucket {}", bucketName);
-            } else if (StackitConstants.isPermissionIssue(msg)) {
-                log.warn("Permission denied fetching policy for bucket {}: {}", bucketName, msg);
+            } else if (StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied fetching policy for bucket {}: {}", bucketName, cleanedMsg);
             } else {
-                log.warn("Could not fetch policy for bucket {}: {}", bucketName, msg);
+                log.warn("Could not fetch policy for bucket {}: {}", bucketName, cleanedMsg);
             }
         }
 
@@ -305,22 +319,23 @@ public class StorageResourceScraper {
                         || Boolean.TRUE.equals(pab.restrictPublicBuckets());
             }
         } catch (final S3Exception e) {
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
             final String errorCode = e.awsErrorDetails() != null ? e.awsErrorDetails().errorCode() : "";
             if (e.statusCode() == 501 || "NotImplemented".equalsIgnoreCase(errorCode) || e.statusCode() == 404 || "NoSuchPublicAccessBlockConfiguration".equalsIgnoreCase(errorCode)) {
-                log.debug("PublicAccessBlock not supported or not configured for bucket {}: {}", bucketName, e.getMessage());
-            } else if (e.statusCode() == 403 || StackitConstants.isPermissionIssue(e.getMessage())) {
-                log.warn("Permission denied fetching PublicAccessBlock for bucket {}: {}", bucketName, e.getMessage());
+                log.debug("PublicAccessBlock not supported or not configured for bucket {}: {}", bucketName, cleanedMsg);
+            } else if (e.statusCode() == 403 || StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied fetching PublicAccessBlock for bucket {}: {}", bucketName, cleanedMsg);
             } else {
-                log.warn("Could not fetch PublicAccessBlock for bucket {}: {}", bucketName, e.getMessage());
+                log.warn("Could not fetch PublicAccessBlock for bucket {}: {}", bucketName, cleanedMsg);
             }
         } catch (final Exception e) {
-            final String msg = e.getMessage() != null ? e.getMessage() : "";
-            if (msg.contains("501") || msg.toLowerCase().contains("notimplemented") || msg.toLowerCase().contains("not implemented") || msg.contains("404")) {
-                log.debug("PublicAccessBlock not supported or not found for bucket {}: {}", bucketName, msg);
-            } else if (StackitConstants.isPermissionIssue(msg)) {
-                log.warn("Permission denied fetching PublicAccessBlock for bucket {}: {}", bucketName, msg);
+            final String cleanedMsg = StackitConstants.cleanErrorMessage(e);
+            if (cleanedMsg.contains("501") || cleanedMsg.toLowerCase().contains("notimplemented") || cleanedMsg.toLowerCase().contains("not implemented") || cleanedMsg.contains("404")) {
+                log.debug("PublicAccessBlock not supported or not found for bucket {}: {}", bucketName, cleanedMsg);
+            } else if (StackitConstants.isPermissionIssue(e)) {
+                log.warn("Permission denied fetching PublicAccessBlock for bucket {}: {}", bucketName, cleanedMsg);
             } else {
-                log.warn("PublicAccessBlock not supported or not found for bucket {}: {}", bucketName, msg);
+                log.warn("PublicAccessBlock not supported or not found for bucket {}: {}", bucketName, cleanedMsg);
             }
         }
 

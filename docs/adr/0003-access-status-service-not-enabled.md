@@ -17,10 +17,15 @@ green signals "we can access and scrape this service", while a disabled service 
 the service is off for this project/region". It must not be confused with a real permission problem
 (`ACCESS_DENIED`, red), but it also must not look healthy.
 
-Note: only the explicit HTTP 403 "Service not enabled" response counts as disabled. A generic 404 "not found"
-(e.g. from IaaS/SKE SDK list calls such as `listServers`, `listVolumes`, `listNetworks`, `listPublicIPs`) can occur
-for reasons other than "service not enabled" and must **not** be classified as `SERVICE_NOT_ENABLED` — otherwise
-enabled services would get a wrong amber `DISABLED` badge (false positive, see PR #57 review).
+Note: only explicit disabled-service signals count as disabled:
+- HTTP 403 responses with `"Service not enabled"` / `"servicenotenabled"` / `"not enabled"`.
+- Explicit structured STACKIT HTTP 404 "project not enabled" SDK `ApiException` payloads:
+  - **Object Storage v2** (`listBuckets`): response body containing `"project.not_found"` (e.g. `{"detail":[{"key":"project.not_found","msg":"The project could not be found"}]}`).
+  - **IaaS v2** (`listServers`, `listVolumes`, `listNetworks`, `listPublicIPs`): response body containing `"resource not found: project"` (e.g. `{"code":404,"msg":"resource not found: project"}`).
+
+Bare/empty HTTP 404 responses and unrelated 404 payloads (e.g. `{"msg":"not found"}`, `{"msg":"bucket not found"}`, or
+non-project resource errors) must **not** be classified as `SERVICE_NOT_ENABLED` — otherwise enabled services would get
+a wrong amber `DISABLED` badge (false positive, see PR #57 review).
 
 ## Decision
 
@@ -43,9 +48,11 @@ Introduce a fourth access status, **`AccessStatus.SERVICE_NOT_ENABLED`**:
 4. **Scrapers:** every scraper that detects an explicit "Service not enabled" response via
    `StackitConstants.isServiceDisabled(...)` (compute, storage, vmdisks, network/ALB, network-vpc, public-ip,
    SKE, DNS zones, managed databases, and the billing/cost scrape) records the outcome **per region**.
-   `isServiceDisabled` only matches the explicit "not enabled" phrasing of an HTTP 403 response; for SDK
-   `ApiException`s a 404 is explicitly rejected (REST 403 ≠ SDK 404), and generic 404/"not found"/"project.not_found"
-   messages are not treated as disabled.
+   `isServiceDisabled` matches explicit HTTP 403 "Service not enabled" / "servicenotenabled" / "not enabled"
+   responses as well as explicit structured STACKIT HTTP 404 "project not enabled" SDK `ApiException` payloads
+   (`"project.not_found"` for Object Storage v2 and `"resource not found: project"` for IaaS v2). Bare/empty
+   HTTP 404 responses and unrelated 404 bodies (e.g. `{"msg":"not found"}`, `{"msg":"bucket not found"}`) are
+   not treated as disabled.
 5. **Frontend:** the matrix badge maps the new status to the label **`DISABLED`** with a distinct **amber**
    style (`.status-service-not-enabled`, `#f59e0b`), alongside green `OK`, red `DENIED`, and grey `N/A`. Cells with
    per-region deviations additionally render `.matrix-region-chip` entries (e.g. `eu02: DISABLED`) and a tooltip
