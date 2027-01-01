@@ -19,17 +19,17 @@ The application consists of a high-performance **Quarkus (Java 21)** backend, an
 
 ## UI Preview
 
-> [!NOTE]
-> These screenshots capture an earlier UI release (prior to SKE Kubernetes clusters, Managed Databases, DNS Zones & Record Sets, Access Issues matrix, Share deep-linking, and normalized region labels).
-
 ### 1. Unified Cloud Dashboard & Multi-Dimensional Aggregations
-![STACKIT Resource Explorer - Overview](docs/assets/Screenshot-1.png)
+![STACKIT Resource Explorer - Unified Cloud Dashboard and Multi-Dimensional Aggregations](docs/assets/Screenshot-1.png)
 
-### 2. Live Full-Text Search & Real-Time Filtering
-![STACKIT Resource Explorer - Search Filtering](docs/assets/Screenshot-2.png)
+### 2. Quick Filters & Real-Time Full-Text Search
+![STACKIT Resource Explorer - Unattached Disks Quick Filter and Search](docs/assets/Screenshot-2.png)
 
-### 3. Deep Metadata & IP Address Search
-![STACKIT Resource Explorer - Deep IP Search](docs/assets/Screenshot-3.png)
+### 3. Unattached Public IP Discovery & Soft-Delete Tracking
+![STACKIT Resource Explorer - Unattached Public IP and Soft-Delete Tracking](docs/assets/Screenshot-3.png)
+
+### 4. Access Issues & Project Access Matrix
+![STACKIT Resource Explorer - Access Issues and Project Access Matrix](docs/assets/Screenshot-4.png)
 
 ---
 

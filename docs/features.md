@@ -71,6 +71,8 @@ Periodically queries the **STACKIT Cost API v3** (`https://cost.api.stackit.clou
 
 ## Interactive UI Dashboard
 
+See [UI Preview](../README.md#ui-preview) for screenshots of the dashboard, quick filters, soft-delete tracking, and Project Access Matrix.
+
 - **High-Value Security & FinOps Quick Filters**:
   - **Public Buckets (Rose)**: 1-click filter for publicly exposed storage buckets (`is-public: true`).
   - **Unattached Disks (Amber)**: 1-click filter for idle / orphan block storage disks (`"unattached vmdisks"`), enabling rapid identification of wasted storage spend.
@@ -107,7 +109,7 @@ Periodically queries the **STACKIT Cost API v3** (`https://cost.api.stackit.clou
   - Automatically monitors and records scraper access results (`ACCESSIBLE`, `ACCESS_DENIED`, `SERVICE_NOT_ENABLED`, `NOT_CHECKED`) per **project × region** across all discovered projects and services (`compute`, `storage`, `network`, `network-vpc`, `public-ip`, `vmdisks`, `iam`, `dns-zone`, `database`, `ske`, `billing`) in a thread-safe registry. `SERVICE_NOT_ENABLED` is only set on explicit HTTP 403 "Service not enabled" responses or explicit structured STACKIT HTTP 404 project-not-enabled payloads (`project.not_found` for Object Storage v2, `resource not found: project` for IaaS v2) — bare or generic 404 "not found" SDK errors are not misclassified as disabled — and it is not counted as an access issue. Matrix cells aggregate the per-region results (`ACCESS_DENIED` > `ACCESSIBLE` > `SERVICE_NOT_ENABLED`), so a service disabled only in one region (e.g. SKE in `eu02`) does not mark the whole project cell as disabled; the per-region breakdown is shown as region chips and in the badge tooltip (see [ADR-0003](adr/0003-access-status-service-not-enabled.md)).
   - Sanitizes and truncates upstream HTTP error bodies (including SDK `ApiException` response bodies) via `StackitConstants.cleanErrorMessage(...)` to a maximum of 500 characters, stripping multiline HTTP response headers and scrubbing internal tokens across both scraper application logs and `AccessIssueRegistry`.
   - Exposes `GET /resources/access-issues` providing a consolidated summary, project-by-service matrix, and active issues detail list.
-  - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, 🟠 `DISABLED`, ⚪ `N/A`) plus per-region chips (e.g. `eu02: DISABLED`) when a service differs by region, and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
+  - Dedicated **"Access Issues"** tab with live counter badge, KPI summary cards (Total Projects Checked, Affected Projects, Total Access Issues), a 10-column Project × Resource Type status matrix (`Compute`, `Storage`, `VM Disks`, `Load Balancers`, `VPCs`, `IAM`, `Billing`, `DNS Zones`, `Databases`, `SKE (K8s)`) with visual status chips (🟢 `OK`, 🔴 `DENIED`, 🟠 `DISABLED`, ⚪ `N/A`) plus per-region chips (e.g. `eu02: DISABLED`) when a service differs by region, and an active issues diagnostic table (which also surfaces `public-ip` denials) with error logs, HTTP status codes, and search filters.
 
 ---
 
