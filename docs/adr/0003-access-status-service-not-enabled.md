@@ -114,7 +114,8 @@ Introduce a fourth access status, **`AccessStatus.SERVICE_NOT_ENABLED`**:
 
 - `backend/src/main/java/com/landvoigtit/stackit/resourceexplorer/config/StackitConstants.java` — `isServiceDisabled`, `isPermissionIssue`, and `cleanErrorMessage`
 - `backend/src/main/java/com/landvoigtit/stackit/resourceexplorer/access/AccessStatus.java`, `AccessIssueRegistry.java`, `ProjectAccessMatrixRowDto.java` — access status model and per-region matrix aggregation
-- [README.md](../../README.md) — Access Issues View & resilient scraping standards
+- [docs/features.md](../features.md) — Access Issues View & Project Status Matrix
+- [docs/architecture.md](../architecture.md) — Resilient scraping & code quality standards
 - [backend/README.md](../../backend/README.md) — scraper behavior, logging standards, and `GET /resources/access-issues`
 - [frontend/README.md](../../frontend/README.md) — Access Issues tab status badges and region chips
 - [CONTRIBUTING.md](../../CONTRIBUTING.md) — structured logging and soft-delete guidelines

@@ -76,7 +76,7 @@ docker compose up -d --build
 1. Branch from `main` using a descriptive branch name (e.g. `feat/...`, `fix/...`, `docs/...`).
 2. Follow **Conventional Commits** for commit messages (e.g., `feat(ske): ...`, `fix(scrapers): ...`, `docs: ...`, `chore: ...`).
 3. Ensure backend tests (`./mvnw test`), frontend unit tests (`npm test -- --watch=false`), and the frontend production build (`npm run build`) pass before opening a pull request; CI enforces `./mvnw test` and `npm run build` on pull requests targeting `main`.
-4. Update [README.md](README.md), [backend/README.md](backend/README.md), and [frontend/README.md](frontend/README.md) whenever adding scrapers, configuration properties, API fields, or UI features.
+4. Update [README.md](README.md), the relevant guides under `docs/`, [backend/README.md](backend/README.md), and [frontend/README.md](frontend/README.md) whenever adding scrapers, configuration properties, API fields, or UI features.
 5. Never commit service account keys, customer UUIDs, internal hostnames, or personal identifiers in code, tests, screenshots, or documentation examples.
 
 ---
